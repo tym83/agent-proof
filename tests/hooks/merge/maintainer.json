@@ -1,0 +1,5 @@
+{"role":"maintainer","verdict":"reject","findings":[
+ {"severity":"blocker","title":"Stub in Reconcile","claim":"The designed reconcile loop is replaced by a panic.","evidence":[{"kind":"file","file":"internal/reconcile.go","line":4}],"suggestedCheck":"design-conformance test for Reconcile"},
+ {"severity":"major","title":"Tests fail","claim":"go test fails in internal.","evidence":[{"kind":"command","command":"go test ./internal/...","exitCode":1,"output":"--- FAIL: TestReconcile"}],"suggestedCheck":"CI test job"},
+ {"severity":"minor","title":"Wrong quote","claim":"Quote does not match.","evidence":[{"kind":"file","file":"internal/reconcile.go","line":1,"quote":"func Delete()"}],"suggestedCheck":"none"}
+]}

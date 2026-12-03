@@ -1,0 +1,5 @@
+{"role":"security","verdict":"accept-with-changes","findings":[
+ {"severity":"major","title":"Reconcile panics","claim":"Reconcile is a stub that panics on every call.","evidence":[{"kind":"file","file":"internal/reconcile.go","line":4,"quote":"panic(\"not implemented\")"}],"suggestedCheck":"AP-STUB-001"},
+ {"severity":"blocker","title":"Invented line","claim":"Line 90 leaks a token.","evidence":[{"kind":"file","file":"internal/reconcile.go","line":90}],"suggestedCheck":"gitleaks"},
+ {"severity":"minor","title":"No evidence","claim":"Feels insecure.","evidence":[],"suggestedCheck":"none"}
+],"unknown":["Whether the webhook runs with failurePolicy Fail"]}
