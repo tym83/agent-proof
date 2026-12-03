@@ -128,3 +128,27 @@ Checked on 2026-12-03 against https://code.claude.com/docs/en/hooks, /settings, 
 - Plugins are distributed through `marketplace.json` with a source pinned by tag and commit SHA; hook scripts find their files through `${CLAUDE_PLUGIN_ROOT}`, and state belongs in `${CLAUDE_PLUGIN_DATA}`.
 - PreToolUse deny: `hookSpecificOutput.permissionDecision: "deny"` with `permissionDecisionReason`. Stop block: top-level `decision: "block"` with `reason`.
 - `claude plugin eval` exists (2.1.269 or later): eval cases with regex, tool, file and rubric graders, and a comparison against a run without the plugin. It is the harness for measuring rules.
+
+## K. Control pass on revision 2
+
+Security, red team and UX re-checked their findings against revision 2. All three verdicts: accept with changes. Of the earlier blockers and majors none remained fully unresolved; the control pass added 4 blockers and 18 majors (new or partially resolved). Revision 3 resolves them as follows.
+
+1. **Approval is tied to findings and to the head commit** (CTRL-RED blocker, CTRL-SEC-2, CUX-2, SECURITY-8). An approval is a review by an approver whose body lists finding IDs and whose `commit_id` equals the head; a push invalidates approvals; the ruleset dismisses stale approvals. Finding IDs include the enclosing function and an occurrence index, so equal code in one file gets distinct IDs.
+2. **The agent can act as the owner on the Mac** (CTRL-RED blocker, SECURITY-3, CTRL-SEC-3). Autonomous agents run in pods on the workshop cluster with only the App token; the App has no `workflows` or `administration` permission and short-lived tokens. In interactive sessions on the Mac the guard denies review, merge, `gh auth` and keychain commands; the remaining risk is accepted and stated in the threat model, because the owner is present in those sessions.
+3. **Evidence produced by PR code** (CTRL-RED blocker, CTRL-SEC-1). The verdict job runs the tests itself through `test2json`; any failure event fails (AP-TEST-008); `TestMain` changes are gate changes; AP-TEST-006 applies to bug fixes and does not count a compile failure on base as a failure.
+4. **The local hook blocked work that only the owner can clear** (CUX-1). Such findings are listed under `needsApproval` in the report and do not block the Stop hook.
+5. **Re-running the verdict** (CUX-2, CUX-3, SECURITY-10). The caller workflow runs on PR body edits and on review submission and dismissal.
+6. **One status and one report** (CUX-4, CUX-7). The report in `.git/agent-proof/report.md` is the only local state, published to the PR body by `agent-proof report push`; `agent-proof task start` resets it and the block counter.
+7. **Dispute resolution** (CUX-5). The owner answers `agent-proof dispute <test-id> accept|reject` in a review.
+8. **Editing test files** (CUX-6). The guard no longer blocks edits of test files; CI judges what changed.
+9. **Ruleset presence** (SECURITY-2). `AP-REPO-001` reports a base branch without the ruleset or CODEOWNERS.
+10. **Trust file** (SECURITY-4, CTRL-SEC-4). Keyed by worktree path and remote, written only by the owner (a gate path for the guard).
+11. **Plugin binary integrity** (SECURITY-12). Downloaded per version and verified with `gh attestation verify`; no binary in the plugin.
+12. **Golden files, testdata and other-language tests** (red-team #12, CTRL-RED). AP-TEST-009 for golden files and testdata; other-language test paths go into `gateFiles`.
+13. **Excluded paths** (red-team #25). `exclude` affects only size and coverage counting.
+14. **Self-weakening PRs to agent-proof** (red-team #21). The framework's own PRs are judged by its last release.
+15. **Minor items**: approvers by numeric ID; `pull-requests: read` in the caller; fixed attestation parameters and no silent downgrade (the caller workflow is a gate file); bootstrap without base config uses defaults and needs approval; `TODO(#issue)` allowed; one-line notice in untrusted worktrees; CLI command table and `--base` default added; reviewer agents limited to read-only tools; personas use a separate browser profile; scenario evidence carries run ID and SHA.
+
+Accepted and out of scope for v0.1, as stated in the non-goals: replacing the module under test with a mock, and dependency bypass through `vendor/` or `replace` (handled by `deps` in v0.2).
+
+Status: design accepted for implementation of v0.1.

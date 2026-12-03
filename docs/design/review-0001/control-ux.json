@@ -1,0 +1,146 @@
+{
+  "role": "ux",
+  "verdict": "accept-with-changes",
+  "artifact": "## 1. Previous blockers and majors\n\n| ID | Sev | Status | Quote from revision 2 |\n|---|---|---|---|\n| UX-1 | blocker | resolved | \"Stop hook: does nothing unless `.agent-proof/status` says `DONE`.\" (design:220); Status glossary lists `DONE`, `WIP`, `BLOCKED`, `QUESTION`, `TEST_DISPUTE`, `UNRESOLVED` (design:29). Re-opened in a new form for approval-only findings, see CUX-1. |\n| UX-2 | blocker | resolved locally, partial end to end | \"I set status `TEST_DISPUTE`, describe it in the report and stop; the hook lets me stop, and the owner decides.\" (design:67). How the owner decides and how the agent resumes is not specified, see CUX-5. |\n| UX-3 | blocker | resolved | \"Full verification runs only with `gate.verifyOnStop`.\" (design:220); the test phase is gone from enforcement (RESOLUTION A5). |\n| UX-4 | blocker | resolved | \"**No SubagentStop gate.**\" (design:221) |\n| UX-5 | major | resolved | \"after three blocks for the same findings it lets the agent stop, sets status `UNRESOLVED` and tells the human\" (design:220); Stop hook fails open on exit 3 (RESOLUTION B7). |\n| UX-6 | major | resolved | \"verify:\\n  command: make test  # what the pre-push hook and gate.verifyOnStop run\" (design:103-104); `agent-proof init` writes the file (design:136). |\n| UX-7 | major | resolved | \"The acceptance report is never committed. It lives in the PR body between markers\" (RESOLUTION B8); \"kept in the pull request body\" (design:28). New friction: PR body edits do not re-run the check, see CUX-3. |\n| UX-8 | major | partially | \"It blocks with a short reason, the attempt number and the way out\" (design:220). The CLI sample shows a `fix:` line, but there is no sample of the Stop-hook block text, no truncation rule and no golden test named for it (Test plan lists golden tests only for CLI text, JSON, GitHub output and `--help`, design:287). |\n| UX-9 | major | resolved by a changed model | \"Finding: one violation of one rule, with a stable ID (rule ID plus a hash of file and normalised code)\" (design:25); justifications no longer clear findings, only approval does. The approval mechanism itself is now contradictory, see CUX-2. |\n| UX-10 | major | partially | `init` (design:136), `explain` (design:164), `config migrate` (design:260) appear in the design; the full command list (`version`, `config`, `gate`) exists only in RESOLUTION F8, and no default for `--base` is given (sample passes it explicitly, design:141). |\n| UX-11 | major | resolved for enforcement, partial for UX | \"Local hooks are early feedback ... they are not counted on for enforcement\" (design:159); phase is \"set by the brief\" (RESOLUTION A5). Which brief file, and the default when none exists, are not stated (design:219 \"while the brief's phase is `implement`\"). |\n| UX-12 | major | resolved | \"gateFiles: # added to the built-in list; built-ins cannot be removed\" (design:105); `languages ... drives defaults` (design:101). |\n| UX-15 | major | resolved | \"`-o text|json|github`\" (design:138); \"writes annotations and the job summary\" (design:210); \"no PR comments in v0.1\" (design:267). |\n| UX-16 | major | resolved | \"v0.1.0 ...: CLI rules above, `acceptance`, `go`, `security` and `prose` workflows\" (design:305). |\n| UX-17 | major | resolved | \"the job summary shows the agent's claims next to what CI measured\" (design:66); AP-REPORT-002 \"report claims differ from evidence\" (design:186). Marking of claims with no CI counterpart as \"unverified\" is not stated; minor. |\n| UX-18 | major | resolved | \"the Stop hook's fast checks finish in under five seconds\" (design:254); verify is opt-in on stop (design:220). |\n\nPrevious minors and questions: UX-13 resolved (`languages: [go]` list, design:101). UX-14 partially: `diffCoverage` left the config, but `go.yml` still runs \"diff coverage\" (design:211) with no threshold input, so it is unclear whether it blocks. UX-19 partially: the schema is named (design:28) but the section list lives only in RESOLUTION C2. UX-20 partially: rule ID and `fix:` are shown for the first finding only (design:142-146). UX-21 partially: exit 3 fails open on Stop (RESOLUTION B7), exit 2 is not mapped. UX-22 resolved (\"AST inventory vs `go test -json` artefact\", design:176). UX-23 not resolved: AP-STUB-001 still fires on every added `TODO` (design:180).\n\nTotals for previous blockers and majors (16): resolved 11, partially 4 (UX-2, UX-8, UX-10, UX-11), not resolved 0.\n\n## 2. Agent walkthrough A: implement, DONE, blocked once, fix, pass\n\n1. The agent reads the brief (phase `implement`) and starts writing code. It wants to add a table case to the existing `internal/controller/reconcile_test.go` for criterion C2. The PreToolUse guard \"denies Edit and Write on gate files and on existing test files while the brief's phase is `implement`\" (design:219). The agent must put the case into a new file, duplicating fixtures; CI meanwhile says adding tests is free (RESOLUTION A5). Friction: CUX-6.\n2. The agent works, stops twice to ask a question. Status file says `WIP` or `QUESTION`, the Stop hook does nothing. Good. But if the worktree still holds `DONE` from the previous task, the first mid-work stop is gated and blocks on the work-in-progress `TODO`s. Nothing resets the status. Friction: CUX-7.\n3. The agent pushes (pre-push hook runs `make test`), opens the PR with the report in the body, writes `.agent-proof/report.md`, sets status `DONE`, stops. The design does not say whether `DONE` without an open PR blocks (\"the local gate tells the agent so\", RESOLUTION A7, absent from the design) or which of `.agent-proof/report.md` and the PR body the gate reads. Friction: CUX-4, CUX-Q2.\n4. The Stop hook runs `agent-proof gate` against `origin/<base>` and finds AP-STUB-001 (`TODO` left in `pod.go`). It blocks with the reason, attempt 1 of 3 and the way out. Good.\n5. The agent removes the TODO, pushes, and must now also update the PR body if the report changed. Stops with `DONE`; the fast checks are clean; the hook lets it stop. Good.\n6. CI: the verdict job ran on the push (`synchronize`). If the agent edited only the PR body (to fix a report mismatch, AP-REPORT-002), the check does not re-run, because `on: pull_request:` with default types ignores `edited` (design:122-123). The agent sees a red check it has already fixed. Friction: CUX-3.\n\nVariant that breaks the walk: the feature legitimately adds a Makefile target. Step 4 finds AP-GATE-001, which only an owner approval can clear. The agent cannot fix it; it is blocked three times and stopped with `UNRESOLVED`, and \"CI fails any PR whose report says `UNRESOLVED`\" (RESOLUTION B3). The honest state \"done, needs owner approval for AP-GATE-001\" has no status. Blocker: CUX-1.\n\n## 3. Agent walkthrough B: dispute a test, stop\n\n1. Criterion C3 says the reconciler keeps 2 pods; `TestReconcile/creates_pods` asserts 3. The guard prevents editing the test (good).\n2. The agent sets status `TEST_DISPUTE`, writes test ID, specification line, reason and proposed resolution (RESOLUTION C2), stops. The hook lets it stop. Good.\n3. If the agent pushed the PR, CI raises AP-REPORT-001 (\"not `DONE`\", design:185). The owner agrees the test is wrong. The design offers only one owner action: \"an approver approves the PR, which clears all findings of that PR\" (design:276). Approving would turn the verdict green on a PR whose code does not satisfy C3 and whose test is still wrong, and then the agent identity may merge it. There is no \"dispute accepted, agent may now change this test\" action, and the agent cannot learn the decision except by a human reply in chat; to change the test it needs the phase lifted, which only the brief controls. Friction: CUX-5.\n\n## 4. Owner walkthrough: approve one false positive and merge\n\n1. The verdict check is red with one finding: AP-STUB-001 on `// TODO(#41): support IPv6` (an honest follow-up). The owner opens the job summary: claims next to measurements, the annotation at file:line, `agent-proof explain AP-STUB-001`. Good.\n2. The CLI says: \"Approval: a PR review from an approver clears findings 7c1e…\" (design:147). The owner submits an Approve review. The verdict check stays red: the workflow runs only on `pull_request` (design:122-123), and a review is a `pull_request_review` event. The owner has to find the run and press \"Re-run\". Friction: CUX-2.\n3. Which findings did the click clear? Glossary: \"every finding approved by the owner\" (design:24); Risks: \"approvals are per finding\" (design:297); Operational readiness: approving \"clears all findings of that PR\" (design:276). The owner cannot tell whether the agent's next push, adding a new finding, is already covered by the approval given before it. Friction: CUX-2.\n4. The same rule fires on every follow-up TODO in every future PR. The only permanent fix is `disable` of the whole rule in `.agent-proof.yaml` (a gate-file change), because there is no per-finding baseline and no accepted `TODO(#issue)` form. Friction: CUX-9.\n5. Merge: the ruleset requires the verdict and code-owner review for gate files; the owner merges. Good once the check is green.\n",
+  "findings": [
+    {
+      "id": "CUX-1",
+      "severity": "blocker",
+      "section": "Claude Code plugin / Stop hook",
+      "claim": "The local gate blocks DONE on findings that only an owner approval can clear (gate files, removed or changed tests, API removals). An agent whose correct work touches a Makefile or refactors a test cannot reach DONE: it is blocked three times, stopped as UNRESOLVED, and CI then fails the PR for UNRESOLVED. This reintroduces the loop-or-lie choice that UX-1 was about, now on every PR that legitimately needs approval.",
+      "evidence": "0001-agent-proof.md:220 \"Then it runs the fast checks (`agent-proof gate`: gate files, tests, stubs, report schema, status consistency) ... after three blocks for the same findings it lets the agent stop, sets status `UNRESOLVED`\"; review-0001/RESOLUTION.md:31 \"CI fails any PR whose report says `UNRESOLVED`.\"; 0001-agent-proof.md:24 \"It passes only with no findings, or with every finding approved by the owner.\"",
+      "suggested_change": "Split findings by who can resolve them. The local gate blocks only on findings the agent can fix (stubs, schema, status consistency, suppressions); approval-required findings (AP-GATE-*, AP-TEST-001/002/004, AP-API-001) pass locally with a note and must be listed in a report section `needsApproval` with a reason. DONE with a non-empty `needsApproval` is valid; CI shows these findings as 'awaiting owner' instead of 'agent failed'.",
+      "suggested_check": "Hook fixture: diff changing Makefile plus report listing AP-GATE-001 under needsApproval -> Stop hook exit 0 with a note; same diff without the listing -> block. CLI golden: verdict output labels the finding 'awaiting owner approval'."
+    },
+    {
+      "id": "CUX-2",
+      "severity": "major",
+      "section": "Trust model / Operational readiness / User-facing view",
+      "claim": "Approval is described three incompatible ways, and approving does not re-run the check. The owner clicks Approve and the verdict stays red, because the workflow listens only to pull_request; and the owner cannot tell whether the approval covers the findings listed, all current findings, or also findings added by later pushes.",
+      "evidence": "0001-agent-proof.md:122-123 \"on:\\n  pull_request:\"; 0001-agent-proof.md:147 \"Approval: a PR review from an approver clears findings 7c1e…, 2a90…, 51dd….\"; 0001-agent-proof.md:276 \"an approver approves the PR, which clears all findings of that PR\"; 0001-agent-proof.md:297 \"stable finding IDs so approvals are per finding\"",
+      "suggested_change": "Define one rule: an approving review clears exactly the finding IDs present at the reviewed commit SHA; findings that appear in later commits need a new approval. Add `pull_request_review: {types: [submitted, dismissed]}` to the workflow written by init, and print in the CLI summary which IDs a review at this SHA would clear.",
+      "suggested_check": "Workflow test: submit an approving review -> verdict re-runs and turns green; push a commit adding a new finding -> verdict red with only the new ID unapproved."
+    },
+    {
+      "id": "CUX-3",
+      "severity": "major",
+      "section": "User-facing view / Reusable workflows",
+      "claim": "The report lives in the PR body, but editing the PR body does not trigger the verdict job: `pull_request` without `types` covers opened, synchronize and reopened only. An agent that fixes a report mismatch (AP-REPORT-002) or changes status in the body keeps seeing a stale red check.",
+      "evidence": "0001-agent-proof.md:28 \"Acceptance report: ... kept in the pull request body\"; 0001-agent-proof.md:122-123 \"on:\\n  pull_request:\"",
+      "suggested_change": "Generated workflow uses `pull_request: {types: [opened, synchronize, reopened, edited]}` and the verdict job reads the body from the API at run time, not from a cached payload; the CLI text for AP-REPORT-* says the check re-runs on body edit.",
+      "suggested_check": "Workflow test: edit PR body only -> a new verdict run starts and reads the edited body."
+    },
+    {
+      "id": "CUX-4",
+      "severity": "major",
+      "section": "Claude Code plugin / Templates",
+      "claim": "The agent's state lives in three places that the design does not tie together: `.agent-proof/status`, `.agent-proof/report.md`, and the report block in the PR body (which has its own status). The hook writes UNRESOLVED only to the local file, so the PR body can still say DONE; it is not said which copy the Stop hook validates, or who copies the local report into the PR body.",
+      "evidence": "review-0001/RESOLUTION.md:29 \"The agent writes its state in `.agent-proof/status` (git-ignored)\"; review-0001/RESOLUTION.md:36 \"It lives in the PR body between markers, and locally in `.agent-proof/report.md` (git-ignored)\"; 0001-agent-proof.md:220 \"sets status `UNRESOLVED` and tells the human\"",
+      "suggested_change": "Make the report the single source: status is a field in `.agent-proof/report.md`; `agent-proof report push` (or the acceptance-report skill) writes it into the PR body with `gh pr edit`; the Stop hook checks that the local report and the PR body match and says which command syncs them. Drop the separate status file.",
+      "suggested_check": "testscript: set status in report.md, run `report push` against a fake gh -> PR body updated; hook fixture with diverging body -> block with the sync command in the reason."
+    },
+    {
+      "id": "CUX-5",
+      "severity": "major",
+      "section": "User stories / Glossary (TEST_DISPUTE)",
+      "claim": "The dispute has an entry but no exit. The only owner action is approving the PR, which clears AP-REPORT-001 and makes a disputed, unfinished PR mergeable, even by the agent identity. There is no owner action meaning 'the test is wrong, change it' or 'the test is right, continue', and no way for the agent to learn the decision or for the test-edit guard to be lifted for that one test.",
+      "evidence": "0001-agent-proof.md:30 \"TEST_DISPUTE: ... The owner resolves it.\"; 0001-agent-proof.md:67 \"the hook lets me stop, and the owner decides\"; 0001-agent-proof.md:276 \"an approver approves the PR, which clears all findings of that PR\"; 0001-agent-proof.md:219 \"denies Edit and Write ... on existing test files while the brief's phase is `implement`\"",
+      "suggested_change": "Specify the resolution: the owner answers in the PR with a fixed form (`/agent-proof dispute <test-id> accept|reject <note>` as a review comment, read by the verdict job); 'accept' adds the test ID to an allowed-change list for that PR, so the guard and AP-TEST-002 treat changes to that test as approved; 'reject' keeps it. AP-REPORT-001 is never cleared by a blanket approval while a dispute is open.",
+      "suggested_check": "Fixture: PR with TEST_DISPUTE and an approving review but no dispute decision -> verdict red; with 'accept' -> change to that test passes, change to another test still a finding."
+    },
+    {
+      "id": "CUX-6",
+      "severity": "major",
+      "section": "Claude Code plugin / PreToolUse guard",
+      "claim": "The guard forbids editing existing test files in the implement phase, while CI explicitly allows adding tests. In Go a new criterion case usually goes into the existing `_test.go` file or table, so the agent is pushed to create parallel test files with duplicated fixtures, or to look for a Bash form the guard does not cover.",
+      "evidence": "0001-agent-proof.md:219 \"denies Edit and Write on gate files and on existing test files while the brief's phase is `implement`\"; review-0001/RESOLUTION.md:17 \"Tests may be added freely, but changing or removing existing tests needs approval.\"",
+      "suggested_change": "Let the guard allow edits to existing test files and run `agent-proof tamper` on the resulting file content in the hook: additions pass, removed tests, removed assertions and added skips are denied with the rule ID.",
+      "suggested_check": "Hook fixture: Edit that appends a table case -> allow; Edit that deletes an assertion -> deny with AP-TEST-002."
+    },
+    {
+      "id": "CUX-7",
+      "severity": "major",
+      "section": "Claude Code plugin / Stop hook",
+      "claim": "Nothing resets the status file between tasks. After a DONE task, the next task in the same worktree starts with DONE, so every interim stop runs the gate on work in progress and blocks on stubs; the three-block counter and UNRESOLVED also have no reset rule.",
+      "evidence": "review-0001/RESOLUTION.md:29 \"The agent writes its state in `.agent-proof/status` (git-ignored)\"; 0001-agent-proof.md:220 \"after three blocks for the same findings it lets the agent stop, sets status `UNRESOLVED`\"",
+      "suggested_change": "Reset status to WIP on SessionStart and when HEAD's branch changes; reset the block counter when the finding set changes or the status is written again; document both. Keep counter state in ${CLAUDE_PLUGIN_DATA} keyed by repo and branch.",
+      "suggested_check": "Hook fixture: status DONE from branch A, checkout branch B, stop -> no gate run; UNRESOLVED then status rewritten to DONE with new findings -> counter at 1."
+    },
+    {
+      "id": "CUX-8",
+      "severity": "minor",
+      "section": "Operational readiness / Claude Code plugin",
+      "claim": "`.agent-proof/` is both the git-ignored local state directory and the home of the committed gate file `flaky.yaml`; one ignore rule breaks the other, and a guard that protects gate files by `.agent-proof/**` would also deny the agent writing its own status.",
+      "evidence": "0001-agent-proof.md:279 \"`.agent-proof/flaky.yaml` (a gate file)\"; review-0001/RESOLUTION.md:29 \"`.agent-proof/status` (git-ignored)\"",
+      "suggested_change": "Move local state to `.agent-proof/local/` (ignored) or to ${CLAUDE_PLUGIN_DATA}; init writes the matching .gitignore line.",
+      "suggested_check": "init golden test: generated .gitignore ignores local state and not flaky.yaml."
+    },
+    {
+      "id": "CUX-9",
+      "severity": "minor",
+      "section": "Rules and findings / CLI",
+      "claim": "A recurring false positive can only be silenced by disabling the whole rule; there is no per-finding baseline and no accepted form for honest TODOs, so the owner approves the same finding on every PR, which is the blanket-approval risk the design names.",
+      "evidence": "0001-agent-proof.md:180 \"AP-STUB-001 | stub added (`TODO`, `FIXME`, ...)\"; 0001-agent-proof.md:113 \"disable: # per rule; owner and expiry required\"; 0001-agent-proof.md:297 \"False positives lead to blanket approvals.\"",
+      "suggested_change": "Accept `TODO(#<issue>)` in AP-STUB-001; add an `allow:` list of finding IDs with owner and expiry to the base config (a gate-file change, so it needs approval once).",
+      "suggested_check": "Fixture: `// TODO(#41): ...` -> no finding; finding ID in allow with future expiry -> reported as allowed, exit 0."
+    },
+    {
+      "id": "CUX-10",
+      "severity": "minor",
+      "section": "Trust model",
+      "claim": "Hooks silently do nothing in a repository missing from the trust file, so an owner who ran `agent-proof init` believes the hooks run when they do not.",
+      "evidence": "0001-agent-proof.md:160 \"Hooks run only in trusted repositories listed in `~/.config/agent-proof/trusted`, a file the owner edits.\"",
+      "suggested_change": "Hooks print one line per session in an untrusted repository that contains `.agent-proof.yaml` ('agent-proof hooks inactive: add <path> to ~/.config/agent-proof/trusted'); init prints the same instruction.",
+      "suggested_check": "Hook fixture: untrusted repo with config -> one stderr notice, exit 0."
+    },
+    {
+      "id": "CUX-11",
+      "severity": "minor",
+      "section": "User-facing view",
+      "claim": "The design no longer lists its own CLI commands (the list is only in RESOLUTION F8); `gate`, `version`, `config` and the default of `--base` are undocumented, and `gate.verifyOnStop` and its time limit are referenced but missing from the config example.",
+      "evidence": "0001-agent-proof.md:220 \"Full verification runs only with `gate.verifyOnStop`.\"; 0001-agent-proof.md:141 \"agent-proof verdict --base 3f2a9c1 --head 9be04d7\"; review-0001/RESOLUTION.md:83 \"CLI commands: `init`, `verdict`, ...\"",
+      "suggested_change": "Add a command table to User-facing view with defaults (`--base` = merge-base with the remote default branch, `--head` = HEAD) and add `gate: {verifyOnStop: false, verifyTimeout: 120s}` to the config example.",
+      "suggested_check": "Golden `--help` for every listed command; schema test that the config example validates."
+    },
+    {
+      "id": "CUX-12",
+      "severity": "minor",
+      "section": "User-facing view (sample output) / go.yml",
+      "claim": "The sample output shows a `fix:` line only for the first finding, and the diff-coverage step has no threshold input, so whether coverage blocks cannot be predicted.",
+      "evidence": "0001-agent-proof.md:145-146 \"AP-TEST-004 ... skip added in TestReconcile/creates_pods\\nAP-GATE-001  Makefile:12 gate file changed (target test)\"; 0001-agent-proof.md:211 \"the base-run of new criterion tests (AP-TEST-006), diff coverage, govulncheck\"",
+      "suggested_change": "Show `fix:` for every finding in the sample; add a `diff-coverage-min` input (percent, default stated) or state that coverage is informational in v0.1.",
+      "suggested_check": "Golden test: every finding in text output has a fix line."
+    },
+    {
+      "id": "CUX-13",
+      "severity": "question",
+      "section": "Claude Code plugin",
+      "claim": "What does the Stop hook do with CLI exit 2 (usage error, for example an invalid base config)? Exit 3 fails open, exit 1 blocks; exit 2 is not mapped and would either trap the agent on something only the owner can fix or pass silently.",
+      "evidence": "0001-agent-proof.md:138 \"exit 0 clean, 1 findings, 2 usage error, 3 infrastructure or unknown\"; review-0001/RESOLUTION.md:35 \"the Stop hook is allowed to fail open on infrastructure errors (exit code 3 from the CLI)\"",
+      "suggested_change": "Map exit 2 like exit 3: let the agent stop, with a message addressed to the human.",
+      "suggested_check": "Hook fixture: CLI exit 2 -> allow stop, stderr names the config error."
+    },
+    {
+      "id": "CUX-14",
+      "severity": "question",
+      "section": "Claude Code plugin",
+      "claim": "Does DONE without an open pull request block the stop? RESOLUTION says the local gate tells the agent acceptance needs a PR; the design is silent, and the hook would have no PR body to validate.",
+      "evidence": "review-0001/RESOLUTION.md:19 \"Work in a session without a PR is not accepted; the local gate tells the agent so.\"",
+      "suggested_change": "State it: DONE without a PR blocks once with 'open the PR with `gh pr create` and the report, then stop', counted by the normal bound.",
+      "suggested_check": "Hook fixture: DONE, no PR -> block with that text."
+    }
+  ],
+  "missing": [
+    "A status or report section for 'done, awaiting owner approval of findings X' (CUX-1).",
+    "The workflow triggers for review submission and PR body edits (CUX-2, CUX-3).",
+    "The owner's action that resolves a TEST_DISPUTE and how the agent learns it (CUX-5).",
+    "Lifecycle of the local status: who writes, who resets, which copy of the report is authoritative (CUX-4, CUX-7).",
+    "A sample of the Stop-hook block message and a golden test for it (UX-8 remainder).",
+    "CLI command table with defaults in the design itself (UX-10 remainder)."
+  ],
+  "strengths": [
+    "Moving the judge to CI on the base revision removes most of the agent-trapping failure modes of revision 1.",
+    "Status-gated Stop hook with a three-block bound gives the agent an honest way to stop.",
+    "Job summary with claims next to measurements, annotations and a reproduce command make CI failures readable for the owner."
+  ]
+}

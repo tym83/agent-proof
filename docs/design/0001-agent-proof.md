@@ -1,7 +1,7 @@
 ---
 title: Build agent-proof, a framework that makes AI agents prove the quality of their work
-status: in-review
-revision: 2 (after review 0001, see review-0001/RESOLUTION.md)
+status: accepted
+revision: 3 (after review 0001 and its control pass, see review-0001/RESOLUTION.md)
 tier: 2
 authors: [Timur Tukaev]
 reviewers: {buyer: agent, security: agent, maintainer: agent, sre: agent, ux: agent, newcomer: agent, red-team: agent}
@@ -19,15 +19,16 @@ The result for the owner: an agent cannot get a pull request merged on its word,
 # Glossary
 
 - **Agent**: an AI coding agent (Claude Code or Codex) that edits a repository and opens pull requests.
-- **Owner**: the human who decides what is merged. Approvals count only from accounts listed as `approvers`.
+- **Owner**: the human who decides what is merged. Approvals count only from accounts listed as `approvers` (by numeric GitHub user ID).
 - **Agent identity**: the GitHub App under which agents push, open and merge pull requests; it is never an approver.
-- **Gate**: the required CI check `agent-proof / verdict`. It passes only with no findings, or with every finding approved by the owner.
-- **Finding**: one violation of one rule, with a stable ID (rule ID plus a hash of file and normalised code), location, message and fix.
+- **Gate**: the required CI check `agent-proof / verdict`. It passes only with no findings, or with every finding approved by the owner for the current head commit.
+- **Finding**: one violation of one rule, with a stable ID (rule ID, file, enclosing function or block, a hash of the normalised code and an occurrence index), location, message and fix.
 - **Gate files**: files that configure the gate or the tests (CI workflows, `.agent-proof.yaml`, agent instructions, Makefile, test runner configs, test helpers). Changing one is a finding.
 - **Base policy**: `.agent-proof.yaml` and rules read from the pull request's base commit, never from its head.
-- **Acceptance report**: the agent's structured account of the work (status, criteria, plan reconciliation, removed features, disputes), kept in the pull request body. Its schema is in `schemas/acceptance-report.v1.json`.
-- **Status**: the agent's claim about its state: `DONE`, `WIP`, `BLOCKED`, `QUESTION`, `TEST_DISPUTE`, or `UNRESOLVED` (set by the hook after repeated blocks).
-- **TEST_DISPUTE**: the agent's statement that an existing test contradicts the specification: test ID, the specification line, the reason and a proposed resolution. The owner resolves it.
+- **Acceptance report**: the agent's structured account of the work (status, criteria, plan reconciliation, removed features, findings that need approval, disputes). The agent edits it locally in `.git/agent-proof/report.md` and publishes it to the pull request body with `agent-proof report push`; CI reads the PR body. Its schema is in `schemas/acceptance-report.v1.json`.
+- **Status**: the first field of the acceptance report: `DONE`, `WIP`, `BLOCKED`, `QUESTION`, `TEST_DISPUTE`, or `UNRESOLVED` (set by the hook after repeated blocks). There is one status, in the report; nothing else stores it.
+- **TEST_DISPUTE**: the agent's statement that an existing test contradicts the specification: test ID, the specification line, the reason and a proposed resolution. The owner resolves it in a review with `agent-proof dispute <test-id> accept|reject`; accept approves the change of that test, reject means the code must satisfy it.
+- **Approval**: a pull request review by an approver whose body contains `agent-proof approve <finding-id>…` and whose `commit_id` equals the current head. A new push invalidates all approvals.
 - **EARS**: Easy Approach to Requirements Syntax, a sentence pattern for acceptance criteria ("WHEN <trigger> THE <component> SHALL <response>"), so each criterion maps to one test.
 - **envtest**: the controller-runtime test environment that runs a real Kubernetes API server and etcd without nodes.
 - **Diff coverage**: the share of changed lines executed by tests, as opposed to coverage of the whole codebase.
@@ -59,7 +60,7 @@ Non-goals:
 2. Replacing human review; the framework shortens it.
 3. A hosted service or dashboard.
 4. Measuring agent productivity.
-5. Detecting semantic cheating that no deterministic rule can see (for example, a correct-looking algorithm that is subtly wrong). Mutation testing and reviewers reduce it; the framework does not claim to eliminate it.
+5. Detecting semantic cheating that no deterministic rule can see: a correct-looking algorithm that is subtly wrong, or the module under test replaced by a mock. Mutation testing and the design-conformance reviewer reduce it; the framework does not claim to eliminate it.
 
 # User stories
 
@@ -99,12 +100,12 @@ Adoption in a consumer repository:
 apiVersion: agent-proof.dev/v1alpha1
 kind: Project
 languages: [go]                 # go | typescript | python | shell; drives defaults
-approvers: [tym83]              # GitHub accounts whose PR approval clears findings
+approvers: [90071493]         # numeric GitHub user IDs whose review can approve findings
 verify:
   command: make test            # what the pre-push hook and gate.verifyOnStop run
 gateFiles:                      # added to the built-in list; built-ins cannot be removed
   - hack/e2e/**
-exclude:                        # never counted in size and coverage
+exclude:                        # only for size and coverage counting; every other check still sees these paths
   - "**/zz_generated.*"
   - charts/*/crds/**
   - docs/reference/**
@@ -121,10 +122,13 @@ disable:                        # per rule; owner and expiry required
 # .github/workflows/agent-proof.yml
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
 permissions: {}
 jobs:
   verdict:
-    permissions: {contents: read}
+    permissions: {contents: read, pull-requests: read}
     uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.1.0
   go:
     permissions: {contents: read}
@@ -133,7 +137,23 @@ jobs:
       test-command: go test -race -shuffle=on -json ./...
 ```
 
-`agent-proof init` writes both files with defaults for the detected languages, plus CODEOWNERS entries for gate files and the ruleset to apply (`gh api` command printed, not run).
+`agent-proof init` writes both files with defaults for the detected languages, plus CODEOWNERS entries for gate files and the ruleset to apply (`gh api` command printed, not run). When the base commit has no `.agent-proof.yaml` (the adoption PR itself), built-in defaults apply and the new config is a gate change that the owner approves.
+
+CLI commands:
+
+| Command | Purpose |
+|---|---|
+| `init` | write config, caller workflow, CODEOWNERS lines; print the ruleset |
+| `verdict` | all CI checks; writes `evidence.json`, annotations, job summary |
+| `gate` | fast local checks for the Stop hook |
+| `protect`, `tests`, `stubs`, `api`, `size`, `report` | single rule families, for debugging |
+| `report push` | publish `.git/agent-proof/report.md` to the PR body |
+| `task start <brief>` | reset report and block counter for a new task |
+| `explain <rule>` | rationale, examples and fix for a rule |
+| `config` | effective policy for a revision, with the source of each value |
+| `version` | version, commit, enabled rules |
+
+`--base` defaults to the merge base with the remote default branch; `--head` defaults to `HEAD`.
 
 CLI behaviour follows our CLI rules: results to stdout, diagnostics to stderr, `-o text|json|github`, exit 0 clean, 1 findings, 2 usage error, 3 infrastructure or unknown.
 
@@ -155,9 +175,13 @@ $ echo $?
 ### Trust model
 
 1. **CI is the judge.** The `verdict` job runs the CLI of a pinned, attestation-verified version on the pull request, with policy read from the base commit. It gets `contents: read` and no secrets on any event.
-2. **The agent identity cannot approve.** Agents push and open pull requests as a GitHub App installed on the owner's repositories. Approvals count only from `approvers`. A repository ruleset requires the `agent-proof / verdict` check and code-owner review for gate files; CODEOWNERS lists the owner for gate files. The agent may merge its own pull request only when the verdict is green without approvals.
-3. **Local hooks are early feedback.** They save the agent a round trip to CI and stop the most common mistakes before they happen; they are not counted on for enforcement, because settings files, plugins and the worktree are under the agent's control.
-4. **Hooks run only in trusted repositories** listed in `~/.config/agent-proof/trusted`, a file the owner edits. Clones of external pull requests are never trusted.
+2. **The agent identity cannot approve.** Agents push and open pull requests as a GitHub App installed on the owner's repositories with `contents: write` and `pull_requests: write` only (no `workflows`, no `administration`), never a ruleset bypass actor and never in `approvers`. Its private key lives in a Secret on the workshop cluster; agents receive one-hour installation tokens. Approvals count only from `approvers`, only for the listed finding IDs and only for the head commit they were given on.
+3. **The repository must enforce the gate.** `agent-proof init` prints the ruleset to apply: required check `agent-proof / verdict`, required code-owner review for gate files, dismissal of stale approvals on push, no force push, no bypass actors other than the owner. The verdict reads the active rules of the base branch and reports `AP-REPO-001` when the ruleset or CODEOWNERS is missing, so a green verdict never hides an unenforced repository. Merging is done by a separate `agent-proof merge` step that merges only when the verdict for the head commit is green and contains no approved findings; any approved finding means the owner merges.
+4. **Where agents run decides how hard the boundary is.** Autonomous and long-running agents (Codex runs, workflows, unattended sessions) run in pods on the workshop cluster with only the App token, so they cannot act as the owner. Interactive Claude Code sessions on the owner's Mac share a machine with the owner's `gh` login; there the boundary is weaker: the guard denies `gh pr review`, `gh api` calls to review and merge endpoints, `gh auth` and keychain reads, and the owner is present. This residual risk is accepted and stated in the threat model.
+5. **Local hooks are early feedback.** They save the agent a round trip to CI and stop the most common mistakes before they happen; they are not counted on for enforcement, because settings files, plugins and the worktree are under the agent's control.
+6. **Hooks run only in trusted worktrees.** The trust file `~/.config/agent-proof/trusted` lists absolute worktree paths with the expected remote; it is a gate path for the guard, so the agent cannot write it. In an untrusted worktree the hooks print one line saying so and do nothing. Clones of external pull requests are never trusted.
+7. **Evidence the PR can forge is not evidence.** The verdict job runs the repository's tests itself in a separate job that has no secrets and whose output is parsed by the toolchain's `test2json`; any test failure event fails the verdict regardless of the process exit code, and changes to `TestMain` are gate changes. Results that a step under the PR's control could rewrite (coverage, the base run) are inputs to findings, never a reason to clear one.
+8. **agent-proof judges itself with its last release.** PRs to this repository are judged by the previous released CLI and the base policy, so a PR cannot weaken the checks that judge it.
 
 ### Rules and findings
 
@@ -174,10 +198,12 @@ v0.1 rules enforced by the CLI:
 | AP-TEST-003 | assertion-free or tautological test added | Go AST |
 | AP-TEST-004 | skip added (`t.Skip*`, early `return` under env or `testing.Short()`, build tag on a test file, `TestMain` changing `test.run`) | Go AST and file headers |
 | AP-TEST-005 | a listed test was not executed | AST inventory vs `go test -json` artefact |
-| AP-TEST-006 | a new criterion test passes on the base code | the workflow runs new tests against base; the CLI reads the result |
+| AP-TEST-006 | for a bug fix (brief type `fix`), the new reproducing test passes on the base code or fails only because it does not compile there | the verdict job runs the new test against base and classifies the failure |
+| AP-TEST-008 | a test failure event in the run, whatever the process exit code | `test2json` events from the verdict job's own run |
+| AP-TEST-009 | golden files, snapshots or `testdata` changed | path match (`testdata/**`, `**/*.golden`, `**/__snapshots__/**`); a change needs approval |
 | AP-TEST-007 | TypeScript skip, `.only`, removed `expect` (warning in v0.1) | token heuristic |
 | AP-PROD-001 | production code detects tests or CI (`testing.Testing()`, `test.*` flags, `os.Args[0]` `.test`, `CI`, `VITEST`, `NODE_ENV==='test'`) | AST and token match in non-test files |
-| AP-STUB-001 | stub added (`TODO`, `FIXME`, `panic("not implemented")`, `throw new Error("not implemented")`, empty exported function) | AST and token match in added lines |
+| AP-STUB-001 | stub added (`TODO` or `FIXME` without an issue reference such as `TODO(#123)`, `panic("not implemented")`, `throw new Error("not implemented")`, empty exported function) | AST and token match in added lines |
 | AP-API-001 | exported symbol, CRD field, CLI flag or chart value removed without a mapping in the report | Go AST, CRD schema, cobra flag definitions, `values.schema.json` diff |
 | AP-CI-001 | `continue-on-error: true`, `|| true` in a test step, `--no-verify`, unpinned action added | workflow YAML and shell token match |
 | AP-SUPP-001 | new `//nolint`, `eslint-disable`, `@ts-ignore`, `# noqa` without a linter name and reason | token match |
@@ -185,6 +211,9 @@ v0.1 rules enforced by the CLI:
 | AP-REPORT-001 | acceptance report missing, invalid or not `DONE` | schema validation of the PR body block |
 | AP-REPORT-002 | report claims differ from evidence (tests, counts, commands) | report vs `evidence.json` |
 | AP-REPORT-003 | criteria without a mapped test, or a mapped test that does not exist | report vs AST inventory |
+| AP-REPO-001 | the base branch lacks the required ruleset or CODEOWNERS for gate files | GitHub rules API, read-only |
+
+Tests in other languages (for example the shell end-to-end scripts in kubepkg) are protected by listing their paths in `gateFiles`: any change to them needs approval until a language module exists for them.
 
 ### Package layout
 
@@ -207,8 +236,8 @@ Dependencies point downward in this list; `internal/check` never calls git or th
 
 ### Reusable workflows (v0.1)
 
-- `acceptance.yml` (any repository): checks out with `fetch-depth: 0`, downloads and verifies the CLI, runs `agent-proof verdict` with the base SHA from the event, uploads `evidence.json`, writes annotations and the job summary. Input: `version` (default stamped at release), `test-results` (artefact name with `go test -json` or runner JSON, optional).
-- `go.yml`: golangci-lint with our config (or the repository's own, if present), the repository's test command producing `go test -json` as an artefact for the verdict, the base-run of new criterion tests (AP-TEST-006), diff coverage, govulncheck. Inputs: `test-command`, `lint-config`, `generate-command` (optional; fails if it changes tracked files), `go-version-file`. It is added next to an existing CI and never replaces it.
+- `acceptance.yml` (any repository): checks out with `fetch-depth: 0`, downloads the CLI and verifies it with `gh attestation verify --repo tym83/agent-proof --signer-workflow tym83/agent-proof/.github/workflows/release.yml`, runs `agent-proof verdict` with the base SHA from the event, uploads `evidence.json`, writes annotations and the job summary. The `version` input defaults to the version stamped at release; because the caller workflow is a gate file, changing it needs approval, so it cannot be downgraded silently. It runs on PR updates, PR body edits and reviews, so an approval or an edited report re-runs the verdict.
+- `go.yml`: golangci-lint with our config (or the repository's own, if present), the repository's tests run by the job itself through `go test -json` (AP-TEST-005, AP-TEST-008), the base run of new reproducing tests (AP-TEST-006), diff coverage reported against a threshold of 80% for changed lines, govulncheck. Inputs: `test-command`, `lint-config`, `generate-command` (optional; fails if it changes tracked files), `go-version-file`. It is added next to an existing CI and never replaces it.
 - `security.yml`: zizmor (blocking), gitleaks, govulncheck, osv-scanner on lockfiles.
 - `prose.yml`: Vale with the agent-proof style on changed Markdown.
 
@@ -216,12 +245,13 @@ All actions are pinned by SHA; jobs start from `permissions: {}`. The framework'
 
 ### Claude Code plugin (v0.1)
 
-- **PreToolUse guard** (`onFailure: "block"`, timeout 10 s): denies Edit and Write on gate files and on existing test files while the brief's phase is `implement`; denies Bash commands that commit with `--no-verify` or `-n`, set `LEFTHOOK=0`, force-push, merge with `--admin` or through `gh api`, write to protected paths with common forms (`sed -i`, redirection, `git checkout <rev> -- <path>`, `go test -update`, `vitest -u`), or edit `.claude/settings*.json`. The deny reason names the rule and the way out.
-- **Stop hook**: does nothing unless `.agent-proof/status` says `DONE`. Then it runs the fast checks (`agent-proof gate`: gate files, tests, stubs, report schema, status consistency) against `origin/<base>`. It blocks with a short reason, the attempt number and the way out; after three blocks for the same findings it lets the agent stop, sets status `UNRESOLVED` and tells the human. Full verification runs only with `gate.verifyOnStop`.
+- **PreToolUse guard** (`onFailure: "block"`, timeout 10 s): denies Edit and Write on gate files and on the trust file; denies Bash commands that commit with `--no-verify` or `-n`, set `LEFTHOOK=0`, force-push, approve or merge (`gh pr review`, `gh pr merge`, `gh api` to review or merge endpoints), run `gh auth` or read the keychain, rewrite gate files or golden files with common forms (`sed -i`, redirection, `git checkout <rev> -- <path>`, `go test -update`, `vitest -u`), or edit `.claude/settings*.json`. Editing existing test files is allowed, because adding table cases is normal work; CI catches removed or weakened assertions. The deny reason names the rule and the way out. The plugin checks the Claude Code version at session start and tells the user when the guard cannot load.
+- **Stop hook**: does nothing unless the report's status is `DONE`. Then it runs the fast checks (`agent-proof gate`) against the merge base. Findings that only the owner can clear (gate files, test changes, golden files, removed API) do not block; the hook requires that they are listed under `needsApproval` in the report. Other findings block with a short reason, the attempt number and the way out. After three blocks for the same findings the hook lets the agent stop, sets status `UNRESOLVED` in the report and tells the human. Exit code 2 or 3 from the CLI is reported and does not block. Full verification runs only with `gate.verifyOnStop: {timeout: <seconds>}`. Local state (report, counter) lives in `.git/agent-proof/`, which git never commits; `agent-proof task start` resets it.
 - **No SubagentStop gate.**
 - **Skills**: `acceptance-report` (fills the report from the brief, the plan and command output), `design-doc` (tiered template and review checklist), `role-review` (runs reviewer roles in fresh contexts and merges findings that carry evidence).
-- **Agents**: maintainer, security, SRE, buyer, UX, newcomer, red team, design conformance. Their findings add to the review; they never clear a finding.
-- Distributed through `.claude-plugin/marketplace.json` in this repository, pinned by tag and SHA; hooks call `${CLAUDE_PLUGIN_ROOT}/bin/agent-proof` and check that its version matches the plugin's. Requires Claude Code 2.1.295 or later.
+- **Reviewer agents**: maintainer, security, SRE, buyer, UX, newcomer, red team, design conformance. Their findings add to the review; they never clear a finding.
+- **Agents** run with read-only tools (Read, Grep, Glob) plus the repository's test commands; they never get network write access or credentials.
+- Distributed through `.claude-plugin/marketplace.json` in this repository, pinned by tag and SHA. The plugin does not ship a binary: on first use a SessionStart hook downloads the CLI release matching the plugin version into `${CLAUDE_PLUGIN_DATA}` and verifies it with `gh attestation verify` (same identity parameters as CI); hooks refuse to run an unverified binary. Requires Claude Code 2.1.295 or later.
 
 Codex has no comparable hook lifecycle. For Codex the same checks run in the pre-push hook (lefthook) and in CI, which judge both agents identically.
 
@@ -231,9 +261,9 @@ Brief (with EARS criteria, scope, plan, phase, done-when), acceptance report, ti
 
 ### Scenario runner (v0.2) and personas (v0.3)
 
-Scenario format as in research section 5: preflight, load, faults with an engine and a duration, criteria evaluated per window, `abortIf`, evidence, cleanup. Safety: one throwaway tenant and service account per run, a lock per target, faults that expire on their own, node faults only on dedicated QEMU stand machines inside the tenant, a janitor CronJob, a full before-and-after inventory of the tenant. Verdict and `result.json` are computed by the runner. First scenario: Cozystack backup and restore, whose upstream suite is disabled.
+Scenario evidence carries the run ID and the head SHA, so an old recording cannot be reused. Scenario format as in research section 5: preflight, load, faults with an engine and a duration, criteria evaluated per window, `abortIf`, evidence, cleanup. Safety: one throwaway tenant and service account per run, a lock per target, faults that expire on their own, node faults only on dedicated QEMU stand machines inside the tenant, a janitor CronJob, a full before-and-after inventory of the tenant. Verdict and `result.json` are computed by the runner. First scenario: Cozystack backup and restore, whose upstream suite is disabled.
 
-Personas follow the damn.academy model (attention budget, irritation threshold, reading style, device) and run through Playwright MCP in CI or Claude in Chrome for exploratory sessions. A finding counts after three reproductions and becomes an ordinary Playwright test; synthetic findings are compared with five real users per group each quarter.
+Personas run in a separate browser profile without the owner's logins and follow the damn.academy model (attention budget, irritation threshold, reading style, device) and run through Playwright MCP in CI or Claude in Chrome for exploratory sessions. A finding counts after three reproductions and becomes an ordinary Playwright test; synthetic findings are compared with five real users per group each quarter.
 
 ## API
 
@@ -266,14 +296,16 @@ New project; from v0.1 on, semver. `v1alpha1` config may change between minor ve
 | Agent edits the repository | weakens tests or the gate in the same PR (tampering); approves its own exceptions (elevation) | base policy, gate files, approval only from `approvers`, separate agent identity, required check and code-owner ruleset |
 | CI on pull requests (forks and agent branches) | untrusted code reads secrets or writes to the repo | `pull_request` only, `contents: read`, no secrets in verdict and go jobs, no `pull_request_target`, no PR comments in v0.1 |
 | Reusable workflow in consumer repos | tampered CLI download | download by version, `gh attestation verify` with repository and workflow identity, SHA-pinned workflow refs |
-| Plugin hooks on the developer machine | hostile repository code runs through `make` in hooks; hooks disabled by the agent | trusted-repository list, fast checks do not run repository code, verify only with opt-in; enforcement is not local |
+| Plugin hooks on the developer machine | hostile repository code runs through `make` in hooks; hooks disabled by the agent | trusted-worktree list the agent cannot write, fast checks do not run repository code, verify only with opt-in; enforcement is not local |
+| Agent on the owner's Mac | uses the owner's `gh` login to approve or merge | guard denies review, merge and auth commands; the owner is present; autonomous agents run in pods with the App token only. Residual risk accepted for interactive sessions |
+| Test output in CI | PR code forges test results or the base run | the verdict job runs the tests itself through `test2json`; any failure event fails; `TestMain` changes are gate changes |
 | Reviewer and persona agents | prompt injection in diffs or pages suppresses findings | reviewer output can only add findings; evidence checked by script |
 | Release of agent-proof itself | compromised build | GitHub Actions release with SLSA provenance, keyless signing, SBOM; own gate on every PR |
 | Scenario runner (v0.2) | cluster credentials leak, faults escape the tenant | own threat model in the v0.2 design; throwaway tenant and service account |
 
 # Operational readiness
 
-- **Emergency bypass**: an approver approves the PR, which clears all findings of that PR; if the gate itself is broken, an approver re-runs with the previous pinned version by editing the SHA (a gate-file change the approver approves). There is no bypass the agent identity can use.
+- **Emergency bypass**: an approver approves the listed findings for the current head; if the gate itself is broken, an approver re-runs with the previous pinned version by editing the SHA (a gate-file change the approver approves). There is no bypass the agent identity can use.
 - **Rollback**: pin the previous SHA.
 - **Infrastructure failures**: exit code 3 with an "infrastructure" annotation; the job fails visibly and can be re-run.
 - **Flaky tests**: `.agent-proof/flaky.yaml` (a gate file) with an issue link and an expiry; skips of listed tests are not findings until the expiry.
@@ -320,4 +352,4 @@ None blocking. Deferred: whether eval runs move to a schedule on the workshop cl
 
 # Review log
 
-Review 0001 (seven roles, 125 findings, 17 blockers): all blockers and majors resolved in this revision; see `review-0001/RESOLUTION.md`. Control pass by security, red team and UX on revision 2: pending.
+Review 0001 (seven roles, 125 findings, 17 blockers): blockers and majors resolved in revision 2. Control pass on revision 2 by security, red team and UX (accept with changes; 4 blockers and 18 majors new or partial) resolved in revision 3; see `review-0001/RESOLUTION.md`, section K.
