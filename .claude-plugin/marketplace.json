@@ -1,0 +1,17 @@
+{
+  "name": "agent-proof",
+  "description": "agent-proof: a framework that makes AI agents prove the quality of their work.",
+  "owner": {
+    "name": "Timur Tukaev",
+    "url": "https://github.com/tym83"
+  },
+  "plugins": [
+    {
+      "name": "agent-proof",
+      "source": "./plugin",
+      "description": "Guard and Stop hooks backed by the agent-proof CLI, acceptance-report, design-doc and role-review skills, and reviewer agents.",
+      "category": "quality",
+      "tags": ["acceptance", "testing", "review"]
+    }
+  ]
+}

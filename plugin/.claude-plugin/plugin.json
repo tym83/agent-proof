@@ -1,0 +1,16 @@
+{
+  "name": "agent-proof",
+  "version": "0.1.0",
+  "description": "Early feedback for AI agents: a guard that stops gate-file edits and bypass commands, a Stop check of DONE claims, acceptance and design skills, and reviewer agents. CI is the judge; these hooks save the round trip.",
+  "author": {
+    "name": "Timur Tukaev",
+    "url": "https://github.com/tym83"
+  },
+  "homepage": "https://github.com/tym83/agent-proof",
+  "repository": "https://github.com/tym83/agent-proof",
+  "license": "Apache-2.0",
+  "keywords": ["acceptance", "testing", "ci", "guardrails", "review"],
+  "engines": {
+    "claude-code": ">=2.1.295"
+  }
+}

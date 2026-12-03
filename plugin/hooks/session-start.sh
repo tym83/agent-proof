@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# SessionStart hook: in a trusted worktree, makes sure the agent-proof CLI of
+# the plugin's version is installed in ${CLAUDE_PLUGIN_DATA} and verified with
+# `gh attestation verify` (same identity as CI), puts it on the Bash PATH and
+# warns when Claude Code is too old for the fail-closed guard. In an
+# untrusted worktree it prints one line saying the hooks are off.
+#
+# It never blocks the session; a failure is reported to the user, and the
+# guard then blocks edits until a verified CLI is installed.
+#
+# Written for bash 3.2 (macOS /bin/bash).
+set -o pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=plugin/hooks/lib.sh
+. "$here/lib.sh"
+
+input=$(cat)
+cwd=$(jq -r '.cwd // empty' <<<"$input")
+
+root=$(ap_repo_root "${cwd:-.}") || exit 0
+
+if ! ap_trusted "$root"; then
+  jq -cn --arg m "agent-proof: hooks are off here; $root with its origin remote is not listed in ~/.config/agent-proof/trusted." \
+    '{systemMessage: $m}'
+  exit 0
+fi
+
+messages=()
+
+if command -v claude >/dev/null 2>&1; then
+  cc_version=$(claude --version 2>/dev/null | sed -nE 's/^([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' | head -n1)
+  if [[ -n "$cc_version" ]] && ap_version_lt "$cc_version" "$AP_MIN_CLAUDE_CODE"; then
+    messages+=("Claude Code $cc_version is older than $AP_MIN_CLAUDE_CODE: the guard cannot fail closed (onFailure), so a crashed or slow guard lets the action through. Update Claude Code.")
+  fi
+fi
+
+version=$(ap_plugin_version)
+if ! bin=$(ap_verified_bin); then
+  if err=$(ap_install 2>&1 >/dev/null); then
+    bin=$(ap_verified_bin)
+  else
+    bin=""
+    messages+=("could not install a verified CLI v$version: $(printf '%s' "$err" | tail -n1). The guard blocks edits until it is installed; check \`gh auth status\` and start a new session.")
+  fi
+fi
+
+context=""
+if [[ -n "$bin" ]]; then
+  link_dir="${CLAUDE_PLUGIN_DATA}/path"
+  mkdir -p "$link_dir"
+  ln -sf "$bin" "$link_dir/agent-proof"
+  if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
+    # shellcheck disable=SC2016 # $PATH must stay literal: it expands when Claude Code sources the file
+    printf 'export PATH="%s:$PATH"\n' "$link_dir" >> "$CLAUDE_ENV_FILE"
+  fi
+  context="agent-proof $version is active in this worktree. Keep the acceptance report in .git/agent-proof/report.md and publish it with \`agent-proof report push\`; start a new task with \`agent-proof task start <brief>\`. When the report status is DONE, the Stop hook runs \`agent-proof gate\`. CI decides whether the pull request can be merged."
+fi
+
+msg=""
+if [[ "${#messages[@]}" -gt 0 ]]; then
+  msg="agent-proof: ${messages[*]}"
+fi
+
+jq -cn --arg m "$msg" --arg c "$context" '
+  (if $m != "" then {systemMessage: $m} else {} end) +
+  (if $c != "" then {hookSpecificOutput: {hookEventName: "SessionStart", additionalContext: $c}} else {} end)'
+exit 0
