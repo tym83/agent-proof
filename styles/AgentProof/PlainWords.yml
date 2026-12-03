@@ -1,0 +1,19 @@
+# Long words and phrases with a short everyday equivalent (textbook 4.1).
+extends: substitution
+message: "Use %[1]s instead of '%[2]s'."
+level: warning
+ignorecase: true
+action:
+  name: replace
+swap:
+  in order to: to
+  prior to: before
+  a number of: some|several
+  at this point in time: now
+  in the event that: if
+  is able to: can
+  are able to: can
+  facilitat(?:e|es|ed|ing): help
+  commenc(?:e|es|ed|ing): start
+  initiat(?:e|es|ed|ing): start
+  due to the fact that: because

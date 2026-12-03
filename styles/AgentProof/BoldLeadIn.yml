@@ -1,0 +1,8 @@
+# Bulleted bold lead-ins ("- **Speed:** ...") that turn reasoning into a slide (textbook 3.5, 4.5).
+extends: existence
+message: "Bold lead-in bullet; if the items are reasoning, rewrite them as prose."
+level: suggestion
+scope: raw
+nonword: true
+tokens:
+  - '(?m)^\s*[-*] \*\*[^*\n]+:\*\*'

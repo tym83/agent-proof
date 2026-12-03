@@ -1,0 +1,8 @@
+# A participle clause tacked on to claim significance (textbook 2.6, 4.5, chapter 10).
+extends: existence
+message: "Cut the trailing '%s' clause, or make it a sentence with an actor."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - ', (?:highlighting|underscoring|ensuring|reflecting|showcasing|emphasizing|fostering|cementing|solidifying)\b'

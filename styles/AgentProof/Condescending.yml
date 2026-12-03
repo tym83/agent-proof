@@ -1,0 +1,11 @@
+# "Simply", "just", "easily" before an instruction, and "obviously" (textbook 4.2, 11.8, chapter 10).
+extends: existence
+message: "Drop '%s': it tells a reader who is stuck that the step should have been easy."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:simply|just|easily) (?:run|use|add|install|click|type|set|create|deploy|apply|copy|edit|call|open|enable)\b'
+  - '\bobviously\b'
+  - '\b(?:it is|it''s) obvious that\b'
+  - '\bas every(?:one|body) knows\b'

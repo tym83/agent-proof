@@ -1,0 +1,20 @@
+# Sentence templates that mark machine text more strongly than any single word (textbook 4.5).
+extends: existence
+message: "'%s' is a stock template; begin with the content or state the fact plainly."
+level: warning
+ignorecase: true
+tokens:
+  - in today's (?:fast-paced|ever-evolving|rapidly changing|digital|modern) world
+  - whether you're a seasoned \w+ or
+  - let's dive in
+  - let's dive into
+  - buckle up
+  - continues to thrive
+  - despite these challenges
+  - experts (?:argue|agree|say)
+  - many (?:believe|argue)
+  - industry observers
+  - great question
+  - I hope this helps
+  - let me know if
+  - no \w+, no \w+, just \w+

@@ -1,0 +1,34 @@
+# Words that language models use far more often than people (textbook 4.5).
+# One hit proves nothing; three in a paragraph make readers stop trusting it.
+extends: substitution
+message: "'%[2]s' reads as machine-written; use %[1]s, or say what you mean concretely."
+link: https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
+level: warning
+ignorecase: true
+action:
+  name: replace
+swap:
+  delv(?:e|es|ed|ing) into: look at|examine
+  delv(?:e|es|ed|ing): look|examine
+  leverag(?:e|es|ed|ing): use
+  utiliz(?:e|es|ed|ing): use
+  harness(?:es|ed|ing)? the: use the
+  foster(?:s|ed|ing)?: build|encourage
+  cultivat(?:e|es|ed|ing): build|grow
+  embark(?:s|ed|ing)? on: start
+  showcas(?:e|es|ed|ing): show
+  underscor(?:es|ed|ing) the: shows the
+  highlight(?:s|ed|ing)? the importance of: shows why
+  streamlin(?:e|es|ed|ing): simplify
+  meticulous: careful
+  meticulously: carefully
+  empower(?:s|ed|ing)?: let
+  elevat(?:e|es|ed|ing) (?:the|your|our): improve
+  enhanc(?:e|es|ed|ing): improve
+  boasts: has
+  multifaceted: complicated
+  intricate: complicated
+  a testament to: shows
+  testament to: shows
+  realm: field
+  navigat(?:e|es|ed|ing) (?:the )?(?:complexit(?:y|ies)|challenges|landscape): handle

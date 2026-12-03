@@ -1,0 +1,9 @@
+# Russian punctuation habits (textbook 11.7): a space before the percent sign and
+# Russian quotation marks.
+extends: existence
+message: "'%s' follows Russian typography; write '40%%' without a space and use English double quotes."
+level: warning
+nonword: true
+tokens:
+  - '\d \%'
+  - '[«»„]'

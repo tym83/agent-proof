@@ -1,0 +1,31 @@
+# AI-ism words with no single replacement: name the property or delete (textbook 4.5).
+extends: existence
+message: "'%s' reads as machine-written filler; name the property, give the number, or delete it."
+link: https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing
+level: warning
+ignorecase: true
+tokens:
+  - tapestry
+  - mosaic
+  - symphony of
+  - robust
+  - comprehensive
+  - holistic
+  - seamless(?:ly)?
+  - effortless(?:ly)?
+  - crucial
+  - pivotal
+  - vibrant
+  - thriving
+  - nuanced
+  - ever-evolving
+  - rapidly evolving
+  - (?:realm|world) of possibilities
+  - endless possibilities
+  - paradigm shift
+  - "(?:it's|it is) worth noting(?: that)?"
+  - "(?:it's|it is) important to note(?: that)?"
+  - notably
+  - importantly
+  - in conclusion
+  - in summary
