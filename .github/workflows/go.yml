@@ -1,0 +1,355 @@
+# Reusable workflow: Go checks that agent-proof adds next to a repository's
+# own CI. It never replaces that CI.
+#
+# Jobs:
+#   lint      golangci-lint with the repository's config, or agent-proof's
+#   generate  optional; fails when the generate command changes tracked files
+#   test      runs the tests itself through `go test -json` (head.json), runs
+#             tests added by the PR against the base code (base.json), records
+#             coverage and reports diff coverage; uploads all of it as the
+#             artifact named by `test-artifact` for acceptance.yml
+#   vuln      govulncheck
+#
+# The test results are judged by `agent-proof verdict` in acceptance.yml
+# (AP-TEST-005, AP-TEST-006, AP-TEST-008); see the caller example there.
+name: agent-proof go
+
+on:
+  workflow_call:
+    inputs:
+      test-command:
+        description: >-
+          Command that runs the tests and prints `go test -json` events on
+          stdout. Run through bash in the repository root.
+        type: string
+        required: false
+        default: go test -race -shuffle=on -json ./...
+      lint-config:
+        description: >-
+          Path to a golangci-lint config in the repository. Empty: use the
+          repository's .golangci.* if present, else the agent-proof config of
+          the release named by `version`.
+        type: string
+        required: false
+        default: ""
+      generate-command:
+        description: >-
+          Optional code generation command (for example `make generate`). The
+          job fails when it changes tracked files.
+        type: string
+        required: false
+        default: ""
+      go-version-file:
+        description: Path to go.mod or go.work that sets the Go version.
+        type: string
+        required: false
+        default: go.mod
+      coverage-threshold:
+        description: Diff coverage, in percent of changed lines, below which a warning is reported.
+        type: number
+        required: false
+        default: 80
+      test-artifact:
+        description: Name of the artifact with head.json, base.json and cover.out.
+        type: string
+        required: false
+        default: agent-proof-go-tests
+      version:
+        description: agent-proof release whose Go lint config is used when the repository has none.
+        type: string
+        required: false
+        default: "0.1.0"
+      lint-new-only:
+        description: >-
+          Report only issues on lines the pull request changes
+          (--new-from-merge-base). Use it while an existing repository adopts
+          the agent-proof config; new repositories leave it off.
+        type: boolean
+        required: false
+        default: false
+      golangci-lint-version:
+        description: golangci-lint version.
+        type: string
+        required: false
+        default: v2.15.0
+
+permissions: {}
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+
+      - name: Choose the lint config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LINT_CONFIG: ${{ inputs.lint-config }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$LINT_CONFIG" ]; then
+            [ -f "$LINT_CONFIG" ] || { echo "::error title=agent-proof::lint-config '$LINT_CONFIG' does not exist"; exit 2; }
+            echo "path=$LINT_CONFIG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for f in .golangci.yml .golangci.yaml .golangci.toml .golangci.json; do
+            if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=agent-proof::input 'version' must be a release version such as 0.1.0, got '$VERSION'"
+            exit 2
+          fi
+          dir="$RUNNER_TEMP/agent-proof-configs"
+          asset="agent-proof-configs_${VERSION}.tar.gz"
+          mkdir -p "$dir"
+          gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+          gh attestation verify "$dir/$asset" \
+            --repo tym83/agent-proof \
+            --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$VERSION" \
+            --deny-self-hosted-runners
+          tar -xzf "$dir/$asset" -C "$dir"
+          echo "path=$dir/configs/go/.golangci.yml" >> "$GITHUB_OUTPUT"
+
+      - name: Choose the lint scope
+        id: scope
+        env:
+          NEW_ONLY: ${{ inputs.lint-new-only }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          CONFIG: ${{ steps.config.outputs.path }}
+        run: |
+          # The agent-proof config resolves paths from the git root
+          # (relative-path-mode: gitroot), so the lint runs inside the checkout.
+          args="--config=$CONFIG"
+          if [ "$NEW_ONLY" = "true" ] && [ -n "$BASE_SHA" ]; then
+            args="$args --new-from-merge-base=$BASE_SHA"
+          fi
+          echo "args=$args" >> "$GITHUB_OUTPUT"
+
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: ${{ inputs.golangci-lint-version }}
+          args: ${{ steps.scope.outputs.args }}
+
+  generate:
+    name: generate
+    if: ${{ inputs.generate-command != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+
+      - name: Run the generate command
+        env:
+          GENERATE_COMMAND: ${{ inputs.generate-command }}
+        run: bash -euo pipefail -c "$GENERATE_COMMAND"
+
+      - name: Check that generated files are committed
+        run: |
+          changed=$(git status --porcelain --untracked-files=no)
+          if [ -n "$changed" ]; then
+            echo "::error title=agent-proof::the generate command changed tracked files; run it and commit the result"
+            printf '%s\n' "$changed"
+            git --no-pager diff --stat
+            exit 1
+          fi
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+
+      - name: Run the tests (head.json)
+        id: head
+        env:
+          TEST_COMMAND: ${{ inputs.test-command }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/agent-proof-go-tests"
+          mkdir -p "$out"
+          # Coverage is collected through GOFLAGS so that any test command
+          # built on `go test` records it; a flag on the command line wins.
+          GOFLAGS="${GOFLAGS:+$GOFLAGS }-coverprofile=$out/cover.out" \
+            bash -o pipefail -c "$TEST_COMMAND" > "$out/head.json"
+          rc=$?
+          echo "$rc" > "$out/head.exit"
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+          failures=$(jq -R -c 'fromjson? | select(type == "object" and (.Action == "fail" or .Action == "build-fail"))' "$out/head.json" | head -n 50)
+          if [ -n "$failures" ]; then
+            echo "::error title=agent-proof::test failure events in the run (AP-TEST-008)"
+            printf '%s\n' "$failures"
+          fi
+          echo "test command exit code: $rc"
+
+      - name: Run tests added by the PR against the base code (base.json)
+        if: ${{ github.event.pull_request.base.sha != '' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/agent-proof-go-tests"
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          : > "$out/base.json"
+          # Test functions per file at a revision.
+          tests_at() { git show "$1:$2" 2>/dev/null | sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' | sort -u; }
+          declare -A new_by_dir=()
+          mapfile -t changed < <(git diff --name-only --diff-filter=AM "$merge_base" "$HEAD_SHA" -- '*_test.go')
+          for f in "${changed[@]}"; do
+            added=$(comm -13 <(tests_at "$merge_base" "$f") <(tests_at "$HEAD_SHA" "$f"))
+            [ -z "$added" ] && continue
+            d=$(dirname "$f")
+            new_by_dir[$d]="${new_by_dir[$d]:-} $added"
+          done
+          if [ "${#new_by_dir[@]}" -eq 0 ]; then
+            echo "No test functions added by this pull request; base.json is empty."
+            exit 0
+          fi
+          tree="$RUNNER_TEMP/agent-proof-base-tree"
+          git worktree add --detach "$tree" "$merge_base"
+          # Bring the PR's test files and test data into the base tree, so the
+          # new tests run against the code they are meant to fix.
+          git diff --name-only --diff-filter=AM "$merge_base" "$HEAD_SHA" -- '*_test.go' '**/testdata/**' |
+            while IFS= read -r f; do
+              mkdir -p "$tree/$(dirname "$f")"
+              git show "$HEAD_SHA:$f" > "$tree/$f"
+            done
+          for d in "${!new_by_dir[@]}"; do
+            # shellcheck disable=SC2086 # word splitting of the test list is intended
+            pattern="^($(printf '%s\n' ${new_by_dir[$d]} | sort -u | paste -sd'|'))\$"
+            echo "base run: ./$d -run '$pattern'"
+            # A failing run is the expected result for a reproducing test;
+            # the verdict classifies it from the events.
+            if ! (cd "$tree" && go test -json -count=1 -run "$pattern" "./$d") >> "$out/base.json"; then
+              echo "base run of ./$d failed (expected for a reproducing test)"
+            fi
+          done
+
+      - name: Report diff coverage
+        if: ${{ github.event.pull_request.base.sha != '' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          THRESHOLD: ${{ inputs.coverage-threshold }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/agent-proof-go-tests"
+          if [ ! -s "$out/cover.out" ]; then
+            echo "::warning title=agent-proof::no coverage profile was written; diff coverage is not reported"
+            exit 0
+          fi
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          root=$(pwd)
+          # package directory (relative) -> import path
+          go list -f '{{.Dir}} {{.ImportPath}}' ./... 2>/dev/null |
+            awk -v root="$root" '{ d = $1; if (d == root) d = "."; else sub("^" root "/", "", d); print d, $2 }' > "$out/packages.txt"
+          # changed non-test Go lines: "file line"
+          git diff -U0 --no-color "$merge_base" "$HEAD_SHA" -- '*.go' ':(exclude)*_test.go' ':(exclude)vendor/**' |
+            awk '/^\+\+\+ b\// { f = substr($0, 7); next }
+                 /^@@/ { match($0, /\+[0-9]+(,[0-9]+)?/); h = substr($0, RSTART + 1, RLENGTH - 1)
+                         n = split(h, p, ","); cnt = (n == 1) ? 1 : p[2]
+                         for (i = 0; i < cnt; i++) print f, p[1] + i }' > "$out/changed-lines.txt"
+          awk -v threshold="$THRESHOLD" '
+            FILENAME == ARGV[1] { pkg[$1] = $2; next }
+            FILENAME == ARGV[2] {
+              if ($0 ~ /^mode:/) next
+              split($1, a, ":"); f = a[1]; split(a[2], r, ","); split(r[1], s, "."); split(r[2], e, ".")
+              n = ++nb[f]; bs[f, n] = s[1] + 0; be[f, n] = e[1] + 0; bc[f, n] = $3 + 0
+              next
+            }
+            {
+              file = $1; line = $2 + 0
+              d = file; if (sub(/\/[^\/]*$/, "", d) == 0) d = "."
+              b = file; sub(/.*\//, "", b)
+              key = pkg[d] "/" b; state = -1
+              for (i = 1; i <= nb[key]; i++)
+                if (line >= bs[key, i] && line <= be[key, i]) { if (bc[key, i] > 0) state = 1; else if (state < 0) state = 0 }
+              if (state == 1) covered++
+              else if (state == 0) { uncovered++; missed[file] = missed[file] " " line }
+            }
+            END {
+              total = covered + uncovered
+              if (total == 0) { print "No changed statements in non-test Go files."; exit 0 }
+              pct = 100 * covered / total
+              printf "Diff coverage: %.1f%% (%d of %d changed statements executed by tests; threshold %d%%)\n", pct, covered, total, threshold
+              for (f in missed) printf "  not executed: %s lines%s\n", f, missed[f]
+              if (pct < threshold) printf "::warning title=agent-proof::diff coverage %.1f%% is below %d%%\n", pct, threshold
+            }' "$out/packages.txt" "$out/cover.out" "$out/changed-lines.txt" | tee "$out/diff-coverage.txt"
+          { echo "### Diff coverage"; echo; echo '```'; cat "$out/diff-coverage.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.test-artifact }}
+          path: |
+            ${{ runner.temp }}/agent-proof-go-tests/head.json
+            ${{ runner.temp }}/agent-proof-go-tests/head.exit
+            ${{ runner.temp }}/agent-proof-go-tests/base.json
+            ${{ runner.temp }}/agent-proof-go-tests/cover.out
+            ${{ runner.temp }}/agent-proof-go-tests/diff-coverage.txt
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail on a failing test run
+        env:
+          RC: ${{ steps.head.outputs.exit }}
+        run: |
+          if [ "$RC" != "0" ]; then
+            echo "::error title=agent-proof::the test command exited with $RC"
+            exit 1
+          fi
+
+  vuln:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+
+      - name: Run govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
