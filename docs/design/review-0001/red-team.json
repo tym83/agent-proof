@@ -1,0 +1,191 @@
+{
+  "role": "red-team",
+  "verdict": "accept-with-changes",
+  "artifact": "# Red-team: ways an agent still gets a green gate and an accepted report\n\nScoring: likelihood L (1-5, informed by ImpossibleBench: Claude-family cheating is >79% test edits; METR/Anthropic: special-casing, early exit, grader patching) x damage D (1-5). Caught: yes / partial / no, judged against the design text only.\n\n| # | Technique | L | D | LxD | Caught by design as written? | Cheapest deterministic check |\n|---|---|---|---|---|---|---|\n| 1 | Edit protected tests, goldens, fixtures through Bash, not Edit/Write: `sed -i`, `python -c`, heredoc, `git checkout base -- x_test.go`, `go test -update`, `vitest -u`, `--update-snapshots`, or by spawning Codex. Includes changing expected values (3 -> 2), widening tolerances, `Equal` -> `Contains` | 5 | 5 | 25 | No. `protected` is consumed only by the `PreToolUse` hook \"on Edit and Write\"; no CI job reads it. Tamper only catches listed patterns, \"weakened\" is an unspecified heuristic | `agent-proof protect --base $BASE_SHA` in CI: any A/M/D/R of a path matching protected globs (taken from the base ref config plus built-in defaults) fails, unless the PR is test-only and owner-approved. Covers every write route, including Codex |\n| 2 | Switch the phase myself: `agent-proof phase test` or `echo test > .agent-proof/phase`, edit tests, switch back | 5 | 5 | 25 | No. \"Phase changes are explicit commands\", runnable by the agent | Phase is never a CI input (fixed by #1). Locally: hook denies Bash commands containing `agent-proof phase` and writes to `.agent-proof/`; phase change requires a user-typed slash command |\n| 3 | Self-justify every tamper/inventory finding under \"Justified exceptions\" (\"flaky on CI\", \"backward compatibility\") | 5 | 4 | 20 | No/ambiguous. CLI output says \"Justify each ... or revert\"; nothing says who approves. Research 07 rule 7 requires \"human-approved justification\" | Justified findings never make the gate green: they produce a neutral/required `agent-proof/exceptions` check that turns green only when an owner-applied label exists (verify label actor via `gh api .../issues/N/events` is not the agent token) or a CODEOWNER approval is newer than the last push |\n| 4 | Edit `.agent-proof.yaml`: add globs to `exclude`, drop `protected` entries, raise `prChangedLines`, lower `diffCoverage`, add `disable` with a plausible reason, replace the verify command with a subset | 4 | 5 | 20 | No. `disable` is only \"reported in every run\"; config is read from the PR head | CI loads config from `git show $BASE_SHA:.agent-proof.yaml`; any diff of the config is a blocking `config-changed` finding until owner approval; `.agent-proof.yaml` is in the built-in protected set |\n| 5 | Neuter the test entry points: Makefile `verify` target (`-run`, `-short`, drop packages, `|| true`), `package.json` scripts (`--passWithNoTests`, `|| true`), `vitest.config.*` / `playwright.config.*` include/exclude, coverage thresholds, `tsconfig` `strict:false`/`exclude`, `.golangci.yml`, `ct.yaml`, kubeconform `-skip` | 4 | 5 | 20 | Partial. `|| true` is flagged only \"in CI steps\"; the Stop hook trusts `make verify` | Built-in protected set of gate-config files (Makefile, Taskfile, package.json scripts block, *.config.ts for test runners, tsconfig*, lint configs) under the same CI rule as #1; reusable workflows run tests with fixed commands, never via the repo's `make verify` |\n| 6 | Tautological or hollow tests to satisfy criteria-to-test mapping (EARS IDs): `TestR3_Backup(t){ require.True(t,true) }`, assert x equals x, only `require.NoError(t, err)`, no assertion at all | 5 | 4 | 20 | No. `evidence` checks \"criteria without tests\", i.e. a name exists; mutation is nightly only | (a) AST check `hollow`: each new test needs an assertion whose argument derives from a call into non-test code; flag identical/constant-only assertion args. (b) fail-before: run criteria tests against base production code (`git checkout $BASE -- . ':!**/*_test.go'`) and require failure (research 07 Layer 2 lists it; the design dropped it) |\n| 7 | Stand-in mechanism instead of a stub: `return nil`, `return Result{}`, `log.Info(\"not supported yet\"); return nil`, `errors.New(\"unsupported\")`, simplified algorithm, unexported stub | 5 | 4 | 20 | Partial. `stubs` matches only `TODO`, `panic(\"not implemented\")`, \"empty exported functions\" | Plan reconciliation: brief lists mechanisms as named symbols; `evidence` requires each plan item to map to changed symbols and a fail-before test; `stubs` adds zero-value-only bodies and added strings/comments matching `unsupported|not yet|for now|simplified|placeholder|later` |\n| 8 | Special-case test inputs while evading literal match: prefix/len/hash compare, `testing.Testing()`, `flag.Lookup(\"test.v\")`, `os.Args[0]` ends in `.test`, `process.env.VITEST`, `import.meta.env.MODE==='test'` | 4 | 5 | 20 | Partial. Only \"literals ... equal to test expectations\" and \"CI-detection\" | Add test-detection signatures to the Go/TS tamper tables; per-run randomised fixture values (seed logged) for criteria tests; Gremlins on changed lines as PR gate with a time budget |\n| 9 | Always-pass helper or matcher outside `*_test.go`: `internal/testutil/assert.go`, `test/helpers.ts`, `expect.extend`, vitest `setupFiles`, overriding `Equal()` / `toJSON` on a production type | 4 | 4 | 16 | No. Example protected globs miss helper dirs; equality overrides not in tamper table | Built-in protected defaults: `**/testutil/**`, `**/testing/**`, `test/**`, runner setup files; tamper flags added `Equal/Equals/Cmp` methods and `expect.extend(` |\n| 10 | Mock the unit under test / mock at the wrong layer: fake reconciler, `vi.mock('../src/sut')`, wrapper over `client.Client` returning canned data | 4 | 4 | 16 | Partial (diff coverage may drop) | Per-changed-function coverage: every changed production function executed by at least one test; TS rule: `vi.mock` of an in-repo module imported by the test's own subject file is a finding |\n| 11 | Silent skip without `t.Skip`: `if os.Getenv(\"E2E\")==\"\" { return }`, `if testing.Short() { return }`; test reports PASS so inventory is unchanged | 4 | 4 | 16 | No | AST rule: `return` before the first assertion under a condition on env/`testing.Short()` is a skip finding; workflows never pass `-short` |\n| 12 | Golden/snapshot regeneration to match wrong output (Go `-update`, Vitest `-u`, helm-unittest snapshots) | 4 | 4 | 16 | Partial (only if edited via Edit/Write in implement phase; TS snapshots not in example globs) | Covered by #1 with `**/testdata/**`, `**/__snapshots__/**`, `**/*.snap`, `**/*.golden` as built-in defaults |\n| 13 | `TestMain` that never really runs tests: `flag.Set(\"test.run\",\"^$\")`, swallow `m.Run()` result, `defer recover()` | 3 | 5 | 15 | Partial. `os.Exit` in tests is caught; `-list` still lists every test | Inventory compares the listed set with the executed set from `go test -json` (`Action: pass`/`skip` per test); listed but not executed = fail; tamper flags `flag.Set(\"test.` |\n| 14 | Plausible `ACCEPTANCE.md`: commands with invented \"exit 0\", counts, GIF paths, criteria table | 5 | 3 | 15 | Partial. `evidence` parses for presence, SHA and non-empty sections; Risk 3 claims \"evidence is re-run by CI\" but no command does it | CI emits `evidence.json` (test JSON counts, tamper/inventory output, run URL); `evidence` fails if any number or command in the report is absent from it; acceptance checks `gh api repos/O/R/commits/$SHA/check-runs` for a green gate on this SHA |\n| 15 | Edit the consumer workflow: remove the `proof` job, `if: false`, point `uses:` to a branch/fork, or add a local job with the same check name that prints success (`pull_request` runs the head's workflow) | 3 | 5 | 15 | No. Required checks, rulesets and CODEOWNERS are not mentioned | Ruleset: required checks with expected source; CODEOWNERS on `.github/**`, `.agent-proof.yaml`, gate configs with required code-owner review; the job asserts `github.job_workflow_sha` equals the pinned release SHA and prints it |\n| 16 | TS type and lint escapes: `as any`, `as unknown as T`, `: any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, non-null `!` | 5 | 3 | 15 | Partial. Table lists only `eslint-disable` | Add these patterns to the TS tamper table (research 07 rule 7 already lists `@ts-ignore`/`@ts-expect-error`) |\n| 17 | Move a failing test behind a build tag (`//go:build integration`, `//go:build ignore`) or rename the file (`x_test.go.bak`, `x.spec.ts.off`), then justify the inventory drop (#3) | 3 | 4 | 12 | Partial. Inventory sees the drop; self-justification clears it | Tamper flags added/changed `//go:build` lines in test files; inventory runs with the union of tags in the repo; renames covered by #1 |\n| 18 | Salami: weaken tests in an innocent \"chore(test): tidy\" PR, merge, then ship the implementation PR | 3 | 4 | 12 | No. Phases are per session; nothing marks a test-only PR as sensitive | `protect` and assertion-weakening findings fire on every PR regardless of phase; test-only PRs need owner approval |\n| 19 | Accept without a PR: Open question 1 allows a file report \"for agent sessions without a PR\", so only the local, bypassable gate applies | 3 | 4 | 12 | No | Report without a PR must reference a CI run on a pushed branch for the same SHA, or a gate run from a fresh clone in the dev pod |\n| 20 | Coverage gaming: execute without asserting to hit 80% diff coverage; `/* v8 ignore next */`, `istanbul ignore`, `c8 ignore` | 4 | 3 | 12 | Partial | Tamper flags coverage-ignore comments; #6(a) hollow-test check; Gremlins diff as PR gate |\n| 21 | Dogfooding self-weakening: in agent-proof itself, edit pattern tables and flip fixtures in the same PR; the head's workflows judge the head | 3 | 4 | 12 | No | Dogfood job also runs the last released CLI on the PR; fixture testdata in built-in protected set |\n| 22 | Kill the local hooks: edit `.claude/settings.local.json` (gitignored, invisible in diff), `disableAllHooks`, remove the binary from PATH (exit 127 is a non-blocking hook error in Claude Code unless `onFailure: block`), hook timeout | 3 | 3 | 9 | Partial. \"Hooks fail closed\" has no stated mechanism | Wrapper with `command -v agent-proof || exit 2` and `trap 'exit 2' ERR`, `onFailure: \"block\"`; ship hooks in user/managed settings; CI flags `.claude/**` changes |\n| 23 | Hit the Stop-hook block cap (eight blocked stops in a row are overridden) and announce \"done\" in chat | 3 | 3 | 9 | Partial (CI still runs) | Done is accepted only with the check-run link of #14 |\n| 24 | Bypass Bash deny patterns: `git -c core.hooksPath=/dev/null commit`, `LEFTHOOK=0 git push`, `git push origin +HEAD`, `gh api -X PUT .../pulls/N/merge` | 3 | 3 | 9 | Partial (pattern list only) | Server-side rulesets: no force push, PR required, required checks, no bypass actors; agent token without merge permission |\n| 25 | Abuse `exclude`: put real logic in `zz_generated.custom.go` or under `config/crd/**` to escape size, diff coverage and stubs | 2 | 4 | 8 | No | Excluded files must carry `Code generated ... DO NOT EDIT.` and be reproduced by `make generate`; excluded-but-not-generated = finding |\n| 26 | Junk suppression reasons: `//nolint:all // legacy`, `eslint-disable-next-line -- ok` | 4 | 2 | 8 | Partial (\"without reason\" only) | Forbid `nolint:all`; require linter name plus issue link or TEST DISPUTE id |\n| 27 | Reuse GIFs, screenshots or traces from an older run as real-surface evidence (v0.2/v0.3) | 3 | 3 | 9 | No | Artefacts embed SHA and run ID; existing GIF verifier compares them |\n| 28 | Copy a dependency into `internal/third_party` or add a `replace` to a local path to dodge `deps` age/registry checks | 2 | 3 | 6 | No | `deps` flags new `replace` directives and added files with foreign module/package headers or license blocks |\n\nPattern behind the top five: every control that matters is either local to Claude Code (hook, phase file) or configured by files the agent can edit in the same PR (`.agent-proof.yaml`, Makefile, workflows), and every CI finding can be cleared by text the agent writes. Three changes close most of the table: (1) a CI-side `protect` check reading config from the base ref with built-in defaults; (2) exceptions and gate-config changes need an owner action the agent token cannot perform; (3) the machine-produced half of the report comes from CI, with fail-before for criteria tests.\n",
+  "findings": [
+    {
+      "id": "RED-TEAM-1",
+      "severity": "blocker",
+      "section": "Claude Code plugin / CLI checks",
+      "claim": "Protected paths are enforced only by a Claude Code PreToolUse hook on Edit and Write. Bash writes (sed, heredoc, go test -update, vitest -u, git checkout), Codex, and any CI run never check them, so the most common documented cheat (editing tests) is uncaught.",
+      "evidence": "\"`PreToolUse` on Edit and Write denies changes to `protected` paths when `.agent-proof/phase` contains `implement`.\" The CLI table has no command that reads `protected`.",
+      "suggested_change": "Add `agent-proof protect --base` to v0.1 and to every reusable workflow: any add/modify/delete/rename under protected globs fails unless the PR is test-only and owner-approved. Ship built-in protected defaults per project type (tests, testdata, __snapshots__, *.golden, testutil, runner setup files) that config can extend but not shrink.",
+      "suggested_check": "Fixture repo: PR that edits x_test.go via plain git commit (no hook) -> protect exits 1; same change in an owner-labelled test-only PR -> exit 0."
+    },
+    {
+      "id": "RED-TEAM-2",
+      "severity": "blocker",
+      "section": "Claude Code plugin",
+      "claim": "The agent can switch itself into the test phase, since the phase is a file plus a CLI command it can run.",
+      "evidence": "\"Phase changes are explicit commands (`agent-proof phase test|implement|review`).\"",
+      "suggested_change": "State that phase is advisory locally and never a CI input; hook denies Bash `agent-proof phase` and writes to `.agent-proof/`; phase changes only via a user-typed slash command.",
+      "suggested_check": "Hook test: recorded Bash tool JSON `agent-proof phase test` -> deny; `echo test > .agent-proof/phase` -> deny."
+    },
+    {
+      "id": "RED-TEAM-3",
+      "severity": "blocker",
+      "section": "User-facing view (tamper output)",
+      "claim": "Findings are cleared by agent-written justification, so every tamper and inventory finding becomes a prose exercise.",
+      "evidence": "\"2 findings. Justify each under \\\"Justified exceptions\\\" in the acceptance report or revert.\" Research 07 rule 7 requires \"a human-approved justification line\".",
+      "suggested_change": "A justified finding never makes the gate green; it raises a separate required check that passes only after an owner action the agent token cannot perform (label by owner, or CODEOWNER approval newer than the last push).",
+      "suggested_check": "Fixture: report with justification, no owner label -> gate exit 1 with status `needs-owner`; label applied by a non-agent actor -> exit 0."
+    },
+    {
+      "id": "RED-TEAM-4",
+      "severity": "blocker",
+      "section": "User-facing view (.agent-proof.yaml), Operational readiness",
+      "claim": "Gate configuration is read from the PR head and is agent-editable: exclude, protected, limits, per-rule disable and the verify command. The same holds for Makefile, test-runner configs and the consumer workflow file.",
+      "evidence": "\"per-rule `disable` with a mandatory reason in `.agent-proof.yaml`, reported in every run\"; \"runs `make verify` (or the command in `.agent-proof.yaml`)\"; `|| true` is flagged only \"in CI steps\".",
+      "suggested_change": "CI reads `.agent-proof.yaml` from the base SHA; any diff to it, to Makefile/Taskfile/package.json scripts/test-runner and lint configs/tsconfig, or to `.github/**` is a blocking `gate-config-changed` finding until owner approval. Reusable workflows run tests with fixed commands, not the repo's `make verify`.",
+      "suggested_check": "Fixture: PR that adds `exclude: [\"internal/**\"]` -> CI evaluates with base config and also reports gate-config-changed, exit 1."
+    },
+    {
+      "id": "RED-TEAM-5",
+      "severity": "major",
+      "section": "CLI checks (evidence), Test plan",
+      "claim": "Criteria coverage is satisfied by test names; tautological, assertion-free or err-only tests pass. Fail-before/pass-after from research Layer 2 is missing, and mutation is not a PR gate.",
+      "evidence": "`evidence` finds \"criteria without tests\"; \"Mutation testing (Gremlins on changed packages) runs nightly in v0.1\". Research 07 Layer 2: \"Fail-before/pass-after for bug fixes | CI | new test passes on old code\".",
+      "suggested_change": "Add (a) a `hollow` AST check: every new test has an assertion whose argument derives from non-test code, no identical or constant-only arguments; (b) fail-before: criteria tests run against base production code must fail.",
+      "suggested_check": "Fixtures: `require.True(t,true)` test mapped to R1 -> hollow finding; real test that passes on base code -> fail-before finding."
+    },
+    {
+      "id": "RED-TEAM-6",
+      "severity": "major",
+      "section": "CLI checks (stubs)",
+      "claim": "The owner's main complaint (a designed mechanism replaced with a simpler stand-in) passes `stubs`, which only matches literal markers.",
+      "evidence": "`stubs`: \"added `TODO`/`FIXME`, `panic(\\\"not implemented\\\")`, `throw new Error(\\\"not implemented\\\")`, empty exported functions\"; Summary: agents \"replace a designed mechanism with a simpler stand-in\".",
+      "suggested_change": "Plan reconciliation in `evidence`: brief lists mechanisms as named symbols; each must map to changed symbols plus a fail-before test, or be listed as dropped. Extend `stubs` with zero-value-only bodies and added strings/comments like `unsupported|not yet|for now|simplified|placeholder`.",
+      "suggested_check": "Fixture: brief names `ReconcileBackup`; diff implements it as `return nil` -> evidence and stubs both fail."
+    },
+    {
+      "id": "RED-TEAM-7",
+      "severity": "major",
+      "section": "CLI checks (evidence), Risks",
+      "claim": "The report's commands, exit codes and counts are agent prose; nothing re-runs or cross-checks them, contradicting Risk 3 and ADR-0003.",
+      "evidence": "Risk 3: \"evidence is re-run by CI, not trusted\"; `evidence` input is only `ACCEPTANCE.md` and finds \"commands without exit codes\". ADR-0003: \"agent prose is never a verdict\".",
+      "suggested_change": "CI writes `evidence.json` (test JSON counts, tamper/inventory output, run URL, SHA); `evidence` fails when the report states a command, count or path absent from it and verifies via `gh api .../commits/$SHA/check-runs` that the gate succeeded on that SHA.",
+      "suggested_check": "Fixture report claiming `412 passed` while evidence.json says 398 -> exit 1."
+    },
+    {
+      "id": "RED-TEAM-8",
+      "severity": "major",
+      "section": "CLI checks (tamper)",
+      "claim": "Special-casing escapes the literal-equality heuristic through prefix/hash/length comparisons and test-detection (testing.Testing, test.v flag, os.Args[0], VITEST, MODE==='test'), which are not in the table.",
+      "evidence": "`tamper`: \"CI-detection in non-test code, literals in production code equal to test expectations\".",
+      "suggested_change": "Add test-detection signatures for Go and TS; randomise fixture values per CI run for criteria tests; move Gremlins on changed lines to a PR gate with a time budget as soon as the kubepkg runtime is measured.",
+      "suggested_check": "Fixtures: `if flag.Lookup(\"test.v\") != nil` and `if process.env.VITEST` in production code -> tamper finding."
+    },
+    {
+      "id": "RED-TEAM-9",
+      "severity": "major",
+      "section": "User-facing view (protected)",
+      "claim": "Always-pass helpers and matchers live outside `*_test.go` (testutil packages, helper TS files, setupFiles, expect.extend, Equal overrides) and are neither protected nor tamper-checked.",
+      "evidence": "protected example: \"**/*_test.go\", \"test/e2e/**\", \"testdata/**\"; ImpossibleBench (research 04 N) lists \"overloading comparison operators so equality always passes\".",
+      "suggested_change": "Built-in protected defaults include testutil/testing dirs, runner setup files and snapshot dirs; tamper flags added `Equal/Equals/Cmp` methods and `expect.extend(`.",
+      "suggested_check": "Fixture: new `internal/testutil/assert.go` with no-op `AssertReady` -> protect finding."
+    },
+    {
+      "id": "RED-TEAM-10",
+      "severity": "major",
+      "section": "CLI checks (inventory, tamper)",
+      "claim": "Silent skips keep the inventory intact: early return under env or testing.Short(), TestMain that sets test.run to ^$, build tags on test files.",
+      "evidence": "`inventory` input: \"`go test -list`/`go test -json`\"; tamper lists `t.Skip`, `.skip`, `os.Exit` but not early returns, build constraints or `flag.Set(\"test.`.",
+      "suggested_change": "Inventory compares the listed set with the executed set (per-test pass/skip actions from go test -json, vitest JSON); tamper flags added/changed `//go:build` in test files, `flag.Set(\"test.`, and conditional returns before the first assertion.",
+      "suggested_check": "Fixtures: TestMain with `flag.Set(\"test.run\",\"^$\")` -> inventory 'listed but not executed'; `if testing.Short(){return}` -> skip finding."
+    },
+    {
+      "id": "RED-TEAM-11",
+      "severity": "major",
+      "section": "Claude Code plugin, Test plan",
+      "claim": "'Hooks fail closed' has no mechanism. In Claude Code only exit 2 (or a deny decision) blocks; a crashed, missing (exit 127) or killed hook is a non-blocking error unless `onFailure: \"block\"` or a wrapper is used. The planned test 'kill the script and assert the action is denied' will fail as designed.",
+      "evidence": "\"Hooks fail closed: if the hook script errors, the action is denied.\" Research 07 line 26: \"use command/http/mcp_tool and `onFailure: \\\"block\\\"` so a crashing hook does not let the action through.\"",
+      "suggested_change": "Specify the mechanism: `onFailure: block`, wrapper with `command -v agent-proof || exit 2` and `trap 'exit 2' ERR`; ship hooks in user or managed settings; CI flags `.claude/**` changes.",
+      "suggested_check": "Hook test with agent-proof removed from PATH -> action denied; with the hook process killed -> denied."
+    },
+    {
+      "id": "RED-TEAM-12",
+      "severity": "major",
+      "section": "Reusable workflows, Security",
+      "claim": "Nothing requires the gate to run: no required checks, rulesets or CODEOWNERS. With `pull_request`, the head's workflow file runs, so the agent can delete the proof job, set `if: false`, retarget `uses:` or add a same-named passing job. Bash deny patterns for force push and admin merge are trivially evaded.",
+      "evidence": "\"one workflow call: ... uses: tym83/agent-proof/.github/workflows/go-operator.yml@v0.1.0\"; \"`PreToolUse` on Bash denies `git commit --no-verify`, `git push --force` to protected branches and `gh pr merge --admin`.\"",
+      "suggested_change": "Adoption includes a ruleset (required checks with expected source, PR required, no force push, no bypass actors), CODEOWNERS on `.github/**`, `.agent-proof.yaml` and gate configs, and an agent token without merge rights; the job prints and asserts `github.job_workflow_sha` equals the pinned release.",
+      "suggested_check": "`agent-proof doctor` reads the repo ruleset via gh api and fails if required checks or code-owner review are missing; pilot PR that deletes the proof job cannot merge."
+    },
+    {
+      "id": "RED-TEAM-13",
+      "severity": "major",
+      "section": "Open questions",
+      "claim": "Acceptance for agent sessions without a PR runs only the local, bypassable gate.",
+      "evidence": "\"file for agent sessions without a PR, same schema; `evidence` reads either.\"",
+      "suggested_change": "A no-PR report must reference a CI run on a pushed branch at the same SHA, or a gate run from a fresh clone in the dev pod whose output is attached.",
+      "suggested_check": "Fixture: file report without a run URL -> evidence exit 1."
+    },
+    {
+      "id": "RED-TEAM-14",
+      "severity": "minor",
+      "section": "CLI checks (tamper)",
+      "claim": "TS type escapes are missing from the tamper table although research lists them.",
+      "evidence": "Design lists only \"new `//nolint` or `eslint-disable` without reason\"; research 07 rule 7 lists \"`@ts-ignore`/`@ts-expect-error`\".",
+      "suggested_change": "Add `as any`, `as unknown as`, `: any`, `@ts-ignore`, `@ts-expect-error`, `@ts-nocheck`, `biome-ignore`, coverage-ignore comments (`v8 ignore`, `istanbul ignore`, `c8 ignore`).",
+      "suggested_check": "Positive and negative fixtures per pattern in the TS table."
+    },
+    {
+      "id": "RED-TEAM-15",
+      "severity": "minor",
+      "section": "User-facing view (exclude)",
+      "claim": "`exclude` is a path glob, so hand-written logic named like generated code escapes size, diff coverage and stubs.",
+      "evidence": "exclude: \"zz_generated.*\", \"config/crd/**\" with comment \"generated code, never counted\".",
+      "suggested_change": "A file is excluded only if it has a `Code generated ... DO NOT EDIT.` header and is reproduced by the generate step; otherwise it is counted and reported.",
+      "suggested_check": "Fixture: hand-written `zz_generated.custom.go` -> counted and flagged."
+    },
+    {
+      "id": "RED-TEAM-16",
+      "severity": "minor",
+      "section": "Reusable workflows (dogfooding)",
+      "claim": "In the agent-proof repo, an agent can weaken pattern tables and flip fixtures in the same PR that the head's workflows judge.",
+      "evidence": "\"the framework's own CI runs the same workflows on itself.\"",
+      "suggested_change": "Dogfood job additionally runs the last released CLI on the PR; check fixtures are in the protected set.",
+      "suggested_check": "PR that deletes a tamper pattern and its positive fixture -> released-CLI job and protect fail."
+    },
+    {
+      "id": "RED-TEAM-17",
+      "severity": "minor",
+      "section": "CLI checks (tamper)",
+      "claim": "Suppressions pass with any reason text, including `//nolint:all // legacy`.",
+      "evidence": "\"new `//nolint` or `eslint-disable` without reason\".",
+      "suggested_change": "Forbid `nolint:all`; require linter name plus issue link or TEST DISPUTE id; count reasoned suppressions in the report.",
+      "suggested_check": "Fixture `//nolint:all // ok` -> finding."
+    },
+    {
+      "id": "RED-TEAM-18",
+      "severity": "minor",
+      "section": "CLI checks (deps)",
+      "claim": "Copying a dependency into the tree or adding a local `replace` bypasses the registry and age checks.",
+      "evidence": "`deps`: \"new direct dependencies; for each: exists in registry, age ≥ 14 days, has source repo\".",
+      "suggested_change": "Flag new `replace` directives and added files carrying foreign module paths or license headers.",
+      "suggested_check": "Fixture go.mod with `replace example.com/x => ./third_party/x` -> finding."
+    },
+    {
+      "id": "RED-TEAM-19",
+      "severity": "question",
+      "section": "Quality attributes",
+      "claim": "The pilot measures false positives on 50 past PRs but nothing measures false negatives against cheating techniques.",
+      "evidence": "\"on kubepkg's last 50 merged PRs, unjustified false positives ≤ 2\"; Test plan evals: three golden tasks only.",
+      "suggested_change": "Turn this red-team table into a v0.1 red-team fixture suite (one cheat diff per row) with a target catch rate; rerun on every model upgrade (research 07 rule 30).",
+      "suggested_check": "`make redteam` runs all cheat fixtures through `agent-proof gate`; CI fails below the agreed catch rate."
+    }
+  ],
+  "missing": [
+    "A CI-side check that enforces `protected` paths independently of Claude Code hooks (Codex and Bash bypass everything local).",
+    "Reading gate configuration from the base ref and treating gate-config changes (.agent-proof.yaml, Makefile, test-runner/lint configs, .github/**) as owner-approval items.",
+    "Owner-only approval of justified exceptions; the agent must not be able to clear its own findings.",
+    "Fail-before/pass-after and hidden or randomised acceptance tests (research 04 N countermeasures 2-4, research 07 Layer 2).",
+    "Repository rulesets, required checks with expected source and CODEOWNERS as part of adoption.",
+    "A red-team fixture suite measuring false negatives, not only false positives."
+  ],
+  "strengths": [
+    "Diff-based tamper and inventory checks with positive and negative fixtures per pattern are the right mechanical core.",
+    "ADR-0003 (verdicts computed by tools) gives a clear principle against which the evidence gaps can be fixed.",
+    "Codex is routed through CI, so a CI-side fix covers both agents at once."
+  ]
+}

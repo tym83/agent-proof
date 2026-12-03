@@ -1,0 +1,129 @@
+{
+  "role": "buyer",
+  "verdict": "accept-with-changes",
+  "artifact": "## Value in three sentences\n\nagent-proof is a versioned Go CLI plus a Claude Code plugin and per-project-type reusable GitHub workflows that refuse an agent's \"done\" until scripts confirm it: tests not weakened or deleted, no stubs left, an acceptance report that matches the commit. It replaces the owner's manual \"did you run it?\" loop with a gate that runs the same way for Claude Code (hooks) and Codex (make verify, pre-push, CI). The promised payoff is a 5-10 minute evidence read per agent PR instead of re-running the work, at a cost of one config file and one workflow call per repo.\n\n## Top objections to adoption (as the lead of ~15 repos)\n\n1. **Coverage of my portfolio is thin in v0.1.** Of the five project types, v0.1 ships go-operator, go-cli, helm-chart, plus security and prose. `ts-site` slips to v0.2. Hugo sites (aenix.io, cozystack.io) and Python services/scripts (claude-dashboard, slack-connectors) have no project type at all. I estimate fewer than half of my ~15 repos can adopt v0.1 with \"one config file and one workflow call\".\n2. **The headline story (owner-facing acceptance gate) is not fully in v0.1.** The `acceptance` workflow appears in the repo layout but not in the v0.1 rollout list, and where the acceptance report lives is still an open question.\n3. **The workflow assumes a repo shape my pilot does not have.** kubepkg has no `make verify`, no `manifests` target, and no envtest. It already runs its own CI, including an 8-way kind e2e matrix. The doc does not say how the reusable workflow coexists with or replaces existing CI.\n4. **The test-protection hook can be bypassed by the agent it guards.** Nothing stops the agent from running `agent-proof phase test` itself, and nothing stops it from editing test files through Bash (`sed -i`, `cat >`), because only Edit/Write are denied.\n5. **False-positive risk in the most opinionated patterns.** Several patterns look noisy: \"literals in production code equal to test expectations\", added `TODO`, \"mixed refactor and behaviour change (heuristic)\". The FP budget is measured on \"the last 50 merged PRs\", but kubepkg has 43, and \"unjustified\" has no stated judge.\n6. **Friction of the Stop hook.** It runs the repo's full `make verify` on every Stop and SubagentStop. In a repo where verify means kind e2e, that is minutes per turn, and the doc's budget (\"≤ make verify time plus 5 s\") accepts this rather than bounding it.\n7. **Cost is unpriced.** The doc gives no effort estimate for a large v0.1 (8 bilingual principle docs, a textbook, a Vale style, 9 templates, 7 CLI commands, a plugin, about 10 configs, 5 workflows and a pilot). Eval runs with two paid agents have an open \"who pays\" question.\n\n## What would block a rollout to ~15 repos\n\n- **Missing project types:** ts-site (v0.2), Hugo sites and Python repos (never). Those repos stay ungated, so the owner keeps asking \"did you run it?\" there.\n- **False positives:** no per-finding suppression syntax is specified for CI outside an acceptance report. If `tamper` fires on a PR that has no `ACCEPTANCE.md`/PR-body section, the doc does not say how a human clears it. Per-rule `disable` is the only documented escape hatch, and it is exactly the blanket exception that Risk 1 warns about.\n- **Lock-in and coupling:** the monolithic per-type workflow has undefined inputs (\"the reusable workflow inputs\" is listed as a public API but never specified). Without per-job opt-out, a repo with its own e2e/CI either duplicates jobs or disables rules. Lock-in on the binary is low: Apache 2.0, semver, pinned tags.\n- **Friction:** a Stop hook bound to full `make verify`, and fail-closed hooks with no documented break-glass for a broken hook binary.\n- **Cost:** no time or budget estimate for v0.1, and eval token cost is unresolved.\n\n## Do v0.1 deliverables cover user stories 1-5 end to end?\n\n| # | Story | Verdict | Why |\n|---|---|---|---|\n| 1 | Brief, then \"done\", then a green acceptance check with an evidence link, read in under 10 min | **Partially** | `evidence` CLI and the Stop hook gate are in v0.1. The `acceptance` reusable workflow is not in the v0.1 rollout list, and the report location (file vs PR body) is an open question. \"Evidence is re-run by CI\" has no specified mechanism. The 10-minute read is not measured anywhere. |\n| 2 | Hook stops a test edit in the implement phase and tells me to file a TEST DISPUTE | **Partially** | The PreToolUse deny on protected paths is in v0.1. \"TEST DISPUTE\" is never defined (no template, no schema, no message text). The agent can flip the phase itself, and Bash writes bypass the deny. This works for Claude Code only (no Codex equivalent at edit time). |\n| 3 | kubepkg adds `go-operator.yml@v0.1.0` and gets lint, envtest, diff coverage, tamper, inventory, security baseline | **Partially** | The workflow is in v0.1 scope with all listed jobs. On kubepkg as it is today, it would fail out of the box: no `manifests` target, no envtest suites, no `make verify`. The doc also does not address the existing ci.yaml. This becomes \"delivered\" only if the pilot includes adapting kubepkg or the workflow takes overridable inputs. |\n| 4 | Scenario YAML run on a tenant cluster, with result.json and GIF attached to the PR | **Not** | The scenario runner and the first scenario are explicitly v0.2. v0.1 ships only the scenario template. |\n| 5 | Run `vale` with the agent-proof style on an English article | **Delivered** | The Vale style, the English textbook and the `prose` workflow are all in v0.1.0. |\n\nNet: of five stories, one is delivered, three are partial, and one is not delivered. v0.1 is a Go-repo tamper/inventory gate plus a prose linter, which is valuable but narrower than the Summary promises.",
+  "findings": [
+    {
+      "id": "BUYER-1",
+      "severity": "blocker",
+      "section": "Rollout plan / User stories",
+      "claim": "Story 1 (the headline owner story: green acceptance check in CI) is not deliverable in v0.1 because the acceptance workflow is not in the v0.1 rollout and the report location is unresolved.",
+      "evidence": "0001-agent-proof.md:73 lists `acceptance` among reusable workflows, but 0001-agent-proof.md:226 v0.1.0 ships only \"reusable workflows for `go-operator`, `go-cli`, `helm-chart`, `security`, `prose`\"; 0001-agent-proof.md:239 Open question 1: \"Should the acceptance report be a file in the repo (`ACCEPTANCE.md`) or a PR body section?\"",
+      "suggested_change": "Add the `acceptance` workflow to v0.1.0 explicitly, close Open question 1 before implementation, and specify how CI re-runs evidence (which commands, from which section of the report).",
+      "suggested_check": "Pilot PR on kubepkg shows a required status check named acceptance that fails on a report with a wrong SHA and passes on a correct one; fixture tests for both report locations."
+    },
+    {
+      "id": "BUYER-2",
+      "severity": "major",
+      "section": "Claude Code plugin",
+      "claim": "The implement-phase test protection (story 2) can be bypassed by the agent it guards: it can switch the phase itself, and Bash file writes are not covered by the Edit/Write deny.",
+      "evidence": "0001-agent-proof.md:145 \"`PreToolUse` on Edit and Write denies changes to `protected` paths when `.agent-proof/phase` contains `implement`... Phase changes are explicit commands (`agent-proof phase test|implement|review`).\"; 0001-agent-proof.md:146 Bash deny list covers only `--no-verify`, force push and `gh pr merge --admin`.",
+      "suggested_change": "Deny `agent-proof phase` and writes to `.agent-proof/phase` from agent Bash (phase changes only by a human or by the orchestrator, outside the agent's tools); deny Bash commands that write to protected globs, or state explicitly that `tamper` in CI is the real guarantee and the hook is best-effort.",
+      "suggested_check": "Hook tests with recorded PreToolUse JSON for `Bash: agent-proof phase test`, `Bash: sed -i ... foo_test.go` and `Bash: echo test > .agent-proof/phase` all assert deny."
+    },
+    {
+      "id": "BUYER-3",
+      "severity": "major",
+      "section": "User stories / Claude Code plugin",
+      "claim": "\"TEST DISPUTE\" is promised in story 2 but is not defined anywhere: there is no template, no schema and no hook message, and no description of who resolves it.",
+      "evidence": "0001-agent-proof.md:49 \"the hook stops me and tells me to file a TEST DISPUTE instead\"; the templates list at 0001-agent-proof.md:71-72 and 0001-agent-proof.md:161 contains no dispute template.",
+      "suggested_change": "Define the dispute artifact (where it is written, its fields, how a human accepts or rejects it, and how an accepted dispute switches the phase) and add it to templates and schemas/.",
+      "suggested_check": "Golden test of the hook's deny message includes the dispute path; schema validation test for a sample dispute file."
+    },
+    {
+      "id": "BUYER-4",
+      "severity": "major",
+      "section": "Goals / Rollout plan",
+      "claim": "v0.1 covers a minority of a 15-repo portfolio: ts-site is v0.2, and Hugo sites and Python repos fit none of the five project types, so the 'one config + one workflow' goal is unreachable for them.",
+      "evidence": "0001-agent-proof.md:34 Goal 3 lists five types incl. \"Vite/TS site\" and \"docs/article repo\"; 0001-agent-proof.md:227 \"v0.2.0: ... `ts-site` workflow\"; 0001-agent-proof.md:40 excludes languages \"outside our stack\". Real repos: /Users/tym83/projects/aenix-site/aenix.io/hugo.yaml and /Users/tym83/projects/cozystack-website/website/hugo.yaml (Hugo), /Users/tym83/projects/claude-dashboard/server.py (Python service, no package manifest).",
+      "suggested_change": "Inventory the ~15 target repos by type in the doc and decide per repo: covered in v0.1, v0.2, or generic. Add a `generic` type (tamper, stubs, size, deps, security, evidence without language-specific test jobs) to v0.1 so every repo gets the acceptance gate on day one; treat Hugo sites as `docs` plus a site build.",
+      "suggested_check": "A table in the doc mapping each repo to a type; CI runs the generic workflow on a Python fixture repo and a Hugo fixture repo."
+    },
+    {
+      "id": "BUYER-5",
+      "severity": "major",
+      "section": "Reusable workflows / Test plan (pilot)",
+      "claim": "The go-operator workflow assumes Make targets and test suites that the pilot repo does not have, and the doc does not say how it coexists with the repo's existing CI.",
+      "evidence": "0001-agent-proof.md:155 \"envtest, generated-code drift (`make generate manifests && git diff --exit-code`)\"; 0001-agent-proof.md:144 \"runs `make verify`\". /Users/tym83/projects/kuberoot-dev/kubepkg/Makefile defines only generate, test, build, crds-for-group, chart-crds, docs, screenshots (no `verify`, no `manifests`); no envtest usage in the repo; /Users/tym83/projects/kuberoot-dev/kubepkg/.github/workflows/ci.yaml already runs fmt, vet, test, helm lint and an 8-way kind e2e matrix.",
+      "suggested_change": "Make the workflow commands overridable inputs (generate command, test command, envtest on/off), define the public input list (it is named as API at :173 but never specified), and add to the pilot a migration step that states which existing ci.yaml jobs are replaced and which stay.",
+      "suggested_check": "The kubepkg pilot PR passes with a ≤30-line diff (quality attribute 5) without adding Make targets solely for agent-proof, or the doc states the required targets as a documented prerequisite."
+    },
+    {
+      "id": "BUYER-6",
+      "severity": "major",
+      "section": "Quality attributes / Risks",
+      "claim": "The false-positive budget cannot be measured as written: the sample is larger than kubepkg's PR history, and 'unjustified' has no judge. Several patterns are inherently noisy, and the only documented escape is a per-rule disable.",
+      "evidence": "0001-agent-proof.md:184 \"on kubepkg's last 50 merged PRs, unjustified false positives ≤ 2\"; kubepkg history has 43 'Merge pull request' commits (git log in /Users/tym83/projects/kuberoot-dev/kubepkg). 0001-agent-proof.md:132 \"literals in production code equal to test expectations\"; 0001-agent-proof.md:134 \"added `TODO`/`FIXME`\"; 0001-agent-proof.md:200 \"per-rule `disable` with a mandatory reason\".",
+      "suggested_change": "Measure FP across several repos (kubepkg + kuberoot + one more) with a fixed N that exists. Define who labels each finding as true or false and record the labels in a file. Specify per-finding inline suppression (e.g. `agent-proof:allow <rule> <reason>`) usable without an acceptance report, so humans are not pushed to rule-level disable. Ship the noisiest patterns as warn-only in v0.1.",
+      "suggested_check": "A committed fp-audit.jsonl with one labelled row per finding over N≥40 PRs per pilot repo; CI fails if the ratio exceeds the budget."
+    },
+    {
+      "id": "BUYER-7",
+      "severity": "major",
+      "section": "Claude Code plugin / Quality attributes",
+      "claim": "The Stop/SubagentStop gate runs the full `make verify` on every stop, which in repos with cluster e2e means minutes per agent turn. The friction budget accepts this rather than bounding it.",
+      "evidence": "0001-agent-proof.md:144 \"`Stop` and `SubagentStop` hooks run `agent-proof gate`, which runs `make verify`\"; 0001-agent-proof.md:185 \"the Stop hook adds ≤ the repo's own `make verify` time plus 5 s\".",
+      "suggested_change": "Split the gate: fast diff-only checks (tamper, stubs, evidence) on every Stop; full verify only when the agent claims completion (e.g. when an acceptance report is written or on SubagentStop of the implementer), with a configurable `gate.command` and timeout.",
+      "suggested_check": "Hook test asserting that a Stop without an acceptance report runs only diff checks; a timing test in the kubepkg pilot recording the median added seconds per Stop."
+    },
+    {
+      "id": "BUYER-8",
+      "severity": "major",
+      "section": "Rollout plan",
+      "claim": "v0.1 has no effort or time estimate even though its scope is large, and the cost of evals with two paid agents is unresolved, so a buyer cannot weigh cost against value.",
+      "evidence": "0001-agent-proof.md:226 v0.1.0 scope: \"principles (EN + RU), English style textbook and Vale style, templates, `rules.yaml`, CLI checks, Claude Code plugin, configs, reusable workflows ... Pilot on kubepkg.\"; 0001-agent-proof.md:240 \"Where do eval runs execute and who pays for them?\"",
+      "suggested_change": "Add a rough estimate per v0.1 component and a target date. Consider a v0.1 cut down to tamper, inventory, stubs, evidence, plugin, go-operator and acceptance, with principles, the textbook and templates moved to v0.1.x. Price one eval run (tokens × agents × cases).",
+      "suggested_check": "none (planning)"
+    },
+    {
+      "id": "BUYER-9",
+      "severity": "minor",
+      "section": "Goals / Rollout plan",
+      "claim": "The type names are inconsistent: config type `docs` and goal 'docs/article repo' have no `docs` workflow; v0.1 ships `prose` instead, and the mapping is unstated.",
+      "evidence": "0001-agent-proof.md:84 \"type: go-operator # go-operator | go-cli | ts-site | helm-chart | docs\"; 0001-agent-proof.md:73 workflows \"go-operator, go-cli, ts-site, helm-chart, security, acceptance, prose\".",
+      "suggested_change": "State that `type: docs` selects the `prose` workflow (or rename one of them).",
+      "suggested_check": "Schema test: every enum value of `type` maps to an existing workflow file."
+    },
+    {
+      "id": "BUYER-10",
+      "severity": "minor",
+      "section": "Goals / Rollout plan",
+      "claim": "Goal 5 (rules without measured effect are removed) is not operational until v0.3, but v0.1 already requires eval cases for every rule. Writing eval cases that are never run adds cost without signal.",
+      "evidence": "0001-agent-proof.md:36 \"Every prose rule has eval cases, and rules without measured effect are removed.\"; 0001-agent-proof.md:187 \"`agent-proof rules` fails CI otherwise\"; 0001-agent-proof.md:228 \"v0.3.0: ... rule evals in CI\".",
+      "suggested_change": "In v0.1 require eval cases only for rules targeted by the three golden evals; relax the `rules` check until evals actually run.",
+      "suggested_check": "`agent-proof rules` fixture: a rule without eval cases passes in v0.1 mode when it is marked `eval: pending`."
+    },
+    {
+      "id": "BUYER-11",
+      "severity": "question",
+      "section": "Non-goals / User stories",
+      "claim": "Where does the 'link to evidence' in story 1 point, and for how long does it live? With no hosted service, CI artefacts expire.",
+      "evidence": "0001-agent-proof.md:42 \"Results live in CI artefacts and PR comments.\"; 0001-agent-proof.md:48 \"CI shows a green acceptance check with a link to evidence\".",
+      "suggested_change": "State the retention and the location (artefact, PR comment, or committed file) for GIFs and the report.",
+      "suggested_check": "none"
+    },
+    {
+      "id": "BUYER-12",
+      "severity": "question",
+      "section": "Claude Code plugin",
+      "claim": "Hooks fail closed, but the doc describes no break-glass for the case where a broken agent-proof release blocks every edit and stop across all repos.",
+      "evidence": "0001-agent-proof.md:147 \"Hooks fail closed: if the hook script errors, the action is denied.\"",
+      "suggested_change": "Document a human-only override (env var or file outside the agent's write scope) and pin the plugin version per repo.",
+      "suggested_check": "Hook test: with the override set by the human, a crashing hook allows the action and logs a warning."
+    }
+  ],
+  "missing": [
+    "Inventory of the ~15 target repos with their project type and v0.1/v0.2/never coverage",
+    "Definition of TEST DISPUTE (artifact, flow, who resolves)",
+    "Reusable workflow inputs (named as public API, never specified)",
+    "Effort/timeline estimate for v0.1 and cost of eval runs",
+    "Migration path for repos that already have their own CI (kubepkg ci.yaml)",
+    "Per-finding inline suppression syntax outside the acceptance report",
+    "Break-glass for fail-closed hooks"
+  ],
+  "strengths": [
+    "Tamper patterns are concrete and fixture-tested both ways (bad diff caught, good diff passes)",
+    "Same gate in CI for Claude Code and Codex, so acceptance does not depend on hooks alone",
+    "Low binary lock-in: Apache 2.0, semver, tag-pinned workflows, Renovate upgrades"
+  ]
+}

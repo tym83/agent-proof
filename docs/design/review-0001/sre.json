@@ -1,0 +1,220 @@
+{
+  "role": "sre",
+  "verdict": "accept-with-changes",
+  "artifact": "# SRE operational-readiness answers for agent-proof\n\n## 1. Emergency: disable a check (owner at 3am, main is red, release blocked)\n\nWhat the doc offers today: per-rule `disable` with a reason in `.agent-proof.yaml` (Operational readiness). That path is a PR, and the PR itself runs the broken gate, so it does not work in an emergency. It is also usable by the agent, because `.agent-proof.yaml` is not in `protected`.\n\nProposed ladder, fastest first:\n\n| Level | Who | How | Effect | Trace |\n|---|---|---|---|---|\n| 0. Rerun | anyone | \"Re-run failed jobs\" | only for infra errors (exit 3, see 5) | run history |\n| 1. Bypass one PR | code owner | label `agent-proof/bypass` (read in `pull_request`, no write token needed) | aggregate job reports success with \"BYPASSED by <actor>\" in the summary; individual jobs still run and stay visible | label event + summary |\n| 2. Disable one rule in one repo | code owner | `disable: [{rule: AP-012, reason, owner, expires: 2026-12-20}]` | rule reported as disabled in every run; expired entry fails CI | file under CODEOWNERS; the agent cannot edit it (built-in protected path) |\n| 3. Roll back the framework | code owner | Renovate revert of the pin, merged with admin rights by the human | previous tag/SHA | git |\n| 4. Remove from required checks | repo admin | branch protection / ruleset | gate advisory | audit log |\n\nPre-requisite for 1-4: one stable required check per repo (`agent-proof / verdict`), an aggregator job with `if: always()`. Then branch protection never references inner job names that change between versions.\n\nAgent-side: `AGENT_PROOF_HOOKS=off` (env set by the human, not readable from the repo) disables hooks for a session; CI still runs, so acceptance does not depend on it.\n\n## 2. Rollback\n\n- Consumers pin `uses: tym83/agent-proof/.github/workflows/go-operator.yml@<sha> # v0.1.0`, not a mutable tag; Renovate bumps it. Rollback = revert the Renovate PR.\n- The workflow must fetch the CLI of the same release: the release job bakes the version into the workflow file (`AGENT_PROOF_VERSION: v0.1.0`) and verifies the download by checksum and cosign. Otherwise workflow v0.1.0 + CLI \"latest\" drift apart and rollback of the pin does not roll back the logic.\n- The rollback PR passes the gate of the version it reverts to only after merge; the human merges it with admin rights (the hook blocks only the agent's `gh pr merge --admin`).\n- Rule ID stability (API section) keeps `disable` entries valid across rollback.\n\n## 3. Dependencies down\n\n| Dependency | Used by | Behaviour required (not in doc unless marked) |\n|---|---|---|\n| GitHub Actions itself | everything | nothing runs; no merge possible; nothing to design, but the owner must not be blocked from a hotfix: level 4 above |\n| GitHub releases (CLI download) | every job | cache the binary in `actions/cache` keyed by version; on miss + download failure -> exit 3 \"infrastructure\", job red with \"retry\" hint, not a rule violation |\n| ghcr.io | kubepkg image/release, chart push | outside agent-proof; unaffected |\n| proxy.golang.org / npm registry | `deps` | doc: `unknown`, fail only for new deps. Add: override via level 1 label, timeouts 10 s, 3 retries |\n| vuln.go.dev | govulncheck | not covered. Network failure must be `unknown` (exit 3), not a pass and not a vulnerability |\n| Vale packages, helm repos, kubeconform schemas | prose, helm | vendor schemas/styles into the release tarball; no network at check time |\n| Workshop cluster | scenarios (v0.2), evals | verdict INCONCLUSIVE, never FAIL; never a PR gate; nightly/dispatch only; workshop calendar freeze |\n\nRule: every check has three outcomes plus one: pass (0), violation (1), usage (2), infrastructure/unknown (3). Only 1 is \"the agent cheated\". Today the doc defines 0/1/2 only.\n\n## 4. Flaky checks\n\n- Deterministic `agent-proof` checks read git and files, so they must not flake; any flake is a bug with a fixture.\n- The flaky part is the repo's own tests, made more visible by `-race -shuffle=on`. Required: print the shuffle seed in the failure summary with the exact `go test -run X -shuffle=<seed>` to reproduce; `quarantine.yaml` (test id, issue URL, owner, expiry <= 14 days) that `tamper` and `inventory` honour instead of flagging a `t.Skip`; expired quarantine fails CI.\n- No automatic retry of gate jobs (retries hide agent cheating and real races); retries only for download/infrastructure steps.\n- Introduce `-race -shuffle=on` in kubepkg as a separate nightly job first, gate only after a week green.\n\n## 5. 3am diagnosis: what the human sees\n\nToday (doc example): `file:line  removed assertion ...` and a generic \"Justify each ...\" line; no rule ID, no job context, no reproduce command. In GitHub UI the human sees a red `proof` with ~15 inner jobs.\n\nRequired output for a failing gate:\n\n1. Required check `agent-proof / verdict` red; its job summary is a table: check, result, findings, link to log. One glance tells which of the ~15 jobs failed and whether it was a violation (1) or infrastructure (3).\n2. Each finding is an annotation in \"Files changed\": `::error file=internal/controller/reconcile_test.go,line=91,title=AP-TAMPER-003 added skip::t.Skip(\"flaky on CI\") ...`.\n3. Each finding line in the log: `AP-TAMPER-003 internal/controller/reconcile_test.go:91 added skip t.Skip(\"flaky on CI\")  fix: remove the skip or add to quarantine.yaml with an issue  docs: https://.../rules/AP-TAMPER-003`.\n4. Footer with exact reproduction: `agent-proof v0.1.0 (sha abc123) base=<sha> head=<sha>` and `go run github.com/tym83/agent-proof/cmd/agent-proof@abc123 tamper --base <sha>`.\n5. `-o json` uploaded as artefact `agent-proof-findings.json` for the agent to read.\n\n## 6. CI time budget, caching, runners\n\n- Doc budget covers only diff-only checks (<= 60 s). Missing: a total. kubepkg depends on helm v4, client-go 0.37, controller-runtime 0.24 (go.mod), so a cold compile dominates. Proposed SLO on kubepkg: `go-operator.yml` p90 <= 10 min wall clock, parallel jobs, adds <= 3 min to the existing critical path (the e2e matrix already gates).\n- Expensive additions: `-race` (2-10x test time), `inventory` needs `go test -list` on base and head (two test-binary builds), golangci-lint cold, govulncheck. Run inventory from `go test -json` of the head run plus a cached base list, not a second build.\n- Caching: `setup-go` cache keyed by go.sum (shared module + build cache), `golangci-lint` cache, agent-proof binary cache, kind node images are outside scope. Concurrency group per ref with `cancel-in-progress: true` on PRs.\n- Runners: GitHub-hosted `ubuntu-latest` only for `pull_request` (fork safety). No self-hosted runners for PRs. Scenario runs use a cluster-side runner (ARC or in-cluster job) triggered only by `schedule`/`workflow_dispatch`/protected branches.\n- Nightly jobs (mutation, fuzz) must open/update an issue on failure; otherwise GitHub notifies only the person who last edited the cron.\n\n## 7. kubepkg pilot: what go-operator.yml would break or duplicate\n\nExisting CI (kuberoot-dev/kubepkg/.github/workflows): ci.yaml (test + 8-leg kind e2e matrix), docs.yaml (docs drift, mkdocs, pages), fuzz.yaml (nightly 6 targets), image.yaml, release.yaml.\n\nDuplicates (run twice if augmented):\n\n| Existing | go-operator.yml | Action |\n|---|---|---|\n| `go vet ./...` (ci.yaml:26) | golangci-lint govet | drop the existing step |\n| `gofmt -l .` (ci.yaml:23) | golangci formatters | drop |\n| `go test ./...` (ci.yaml:27) | `go test -race -shuffle=on` | keep one; nightly race first |\n| `helm lint charts/kubepkg` (ci.yaml:29) | `helm lint --strict`, `ct lint` | drop existing after strict passes |\n| `diff -r config/crd charts/kubepkg/files/crds` (ci.yaml:25) | generate drift | keep existing until drift job works (see below) |\n| nightly fuzz (fuzz.yaml) | nightly Gremlins | different, but two crons on ubuntu-latest; stagger |\n\nBreaks on day one:\n\n- `make generate manifests`: there is no `manifests` target (Makefile:3), and `generate` calls `$(GOPATH)/bin/controller-gen` (Makefile:1) which nobody installs in CI. Drift job is red. Needs a configurable `generateCommand` input and a pinned controller-gen install.\n- `make verify` (Stop hook default) does not exist.\n- envtest: kubepkg has no envtest-based tests (no `envtest` in any .go file). Job either installs binaries for nothing or fails. Make envtest opt-in.\n- `ct lint` version-increment check: Chart.yaml:7 has `version: 0.0.0-dev`; release.yaml:47 sets the version at package time. Every chart PR fails unless `check-version-increment: false`.\n- `size` with `exclude: [zz_generated.*, config/crd/**]`: kubepkg also commits generated copies in `charts/kubepkg/files/crds/` (6 CRDs, config/crd is 5255 lines), `docs/reference/*.md` (`make docs`), `docs/img/*.svg` (`make screenshots`). One API field change is counted 2-3 times and trips `prChangedLines: 400`.\n- zizmor/security on the adoption PR: all actions pinned by tag (`actions/checkout@v4`, ci.yaml:16 and everywhere), docs.yaml:9-12 grants `pages: write`/`id-token: write` at workflow level to the PR build job, release.yaml:46 interpolates `secrets.GITHUB_TOKEN` inside `run:`, ci.yaml:34 pipes `curl | tar` without checksum. The pilot must fix these or start with a baseline file.\n- `protected: testdata/**` conflicts with fuzz.yaml:3-5, whose process is \"add crashers to testdata/fuzz\" while fixing the bug (implement phase).\n- Quality attribute \"last 50 merged PRs\": kubepkg has 43 merged PRs (latest #43).\n- `diffCoverage: 80` on a repo where most behaviour is covered by shell e2e (`test/e2e/*.sh`) that produce no Go coverage: PRs touching operator paths will be red without a coverage source from e2e (`go build -cover` + GOCOVERDIR in kind).\n\nNot covered by go-operator.yml (lost if \"replacing\"): kind e2e matrix (8 legs, two pinned Kubernetes versions, werf/flux/argo/kubevirt/bundle/adopt), `hack/chart-old-values.sh` upgrade-with-old-values check (needs `fetch-depth: 0`, ci.yaml:18), promtool rule validation, docs drift + `mkdocs --strict`, fuzz, image, release. So the pilot is \"augment\", and user story 3 (\"without writing CI myself\") does not hold for kubepkg.\n\nRecommended pilot shape: add `proof` job calling go-operator.yml with inputs `generate: \"make generate\"`, `envtest: false`, `race: nightly`, `helm.ctVersionIncrement: false`; remove `go vet`/`gofmt`/`helm lint` from ci.yaml in the same PR; make `agent-proof / verdict` required next to `e2e`; run `tamper|inventory|stubs|size|deps` in shadow mode (report only) over the 43 merged PRs before turning them into a gate.\n\n## 8. Scenario runner (v0.2): blast radius and cleanup\n\nBlast radius:\n\n- \"refuses ... a context outside the allow-list\" and \"refuses to run on Darwin\" are meaningless inside a pod: in-cluster config has no context name and the OS is always Linux. The real boundary is the runner ServiceAccount's RBAC and where faults land. Specify: one ServiceAccount per run, namespaced Role in a disposable tenant, no cluster-wide verbs.\n- The workshop cluster is shared with live workshops (admin@workshop). Chaos Mesh is cluster-scoped by default; require `controllerManager.enableFilterNamespace=true` and the per-namespace annotation, and a lint rejecting selectors without a namespace (research/05 rule 8).\n- User story 4 lists node loss. On a tenant Kubernetes (Cozystack app) node loss = stopping KubeVirt VMs in the parent namespace; on the workshop cluster itself it = killing a shared node. Allow node faults only against nodes of a run-dedicated tenant cluster; never against workshop cluster nodes.\n- Concurrency: a `Lease` per target tenant; a second run waits or exits INCONCLUSIVE.\n- `abortIf` should include \"workshop in progress\" (calendar flag/ConfigMap) and cluster-wide critical alerts outside the run namespace (research/05 example already has the latter).\n\nCleanup:\n\n- The runner pod can die mid-run (OOM, eviction, or the node-loss fault hits its own node). Then the \"always runs\" cleanup never runs; netem qdiscs stay on nodes; chaos CRs with finalizers stay. Required: every fault has a `duration` (self-expiring), runner pod has anti-affinity to fault targets and a high PriorityClass, and an out-of-band janitor CronJob deletes runs older than `maxDuration + grace` and checks nodes for leftover qdiscs.\n- Label-based `verifyNoLeaks` misses what operators create without the run label: PVCs from StatefulSet templates, VolumeSnapshots, Velero/backup objects, LoadBalancer IPs, S3 objects of the backup/restore scenario. Use the disposable tenant as the unit of deletion (owner references), and add a before/after inventory diff of cluster-scoped kinds and of the S3 prefix `runs/<runId>/` with a lifecycle rule.\n- Evidence (`.cast`, GIF, logs) may contain tokens or kubeconfigs; redact before upload, set artefact retention.\n\nTriggering: CI must not hold a workshop kubeconfig as a repository secret available to PR workflows; use an in-cluster runner (ARC scale set in a dedicated namespace) triggered by `schedule`/`workflow_dispatch`, or a cluster-side controller that pulls run requests.",
+  "findings": [
+    {
+      "id": "SRE-1",
+      "severity": "blocker",
+      "section": "Claude Code plugin",
+      "claim": "Stop hook can loop forever and lock the agent out: exit 2 on every failure with no attempt cap, and fail-closed covers infrastructure errors (network, flaky test, missing binary).",
+      "evidence": "\"On failure the hook exits 2 with the reason, so the agent continues working instead of stopping.\" + \"Hooks fail closed: if the hook script errors, the action is denied.\"",
+      "suggested_change": "Honour Claude Code's `stop_hook_active`; cap gate attempts per session (e.g. 3), then allow stop and write an `UNRESOLVED` marker that the CI gate fails on. Fail closed only for PreToolUse on protected paths; a crashing Stop hook reports and allows stop (CI still decides). Human-only escape `AGENT_PROOF_HOOKS=off` via environment.",
+      "suggested_check": "Hook test: feed Stop JSON with stop_hook_active=true and a failing verify 4 times; assert exit 0 on the 4th and the marker written; CI test asserts `evidence` fails when marker present."
+    },
+    {
+      "id": "SRE-2",
+      "severity": "blocker",
+      "section": "Operational readiness / config",
+      "claim": "Emergency disable path is a PR through the broken gate, and the agent itself can disable rules because `.agent-proof.yaml` is not protected.",
+      "evidence": "\"how to disable a check (per-rule `disable` with a mandatory reason in `.agent-proof.yaml`, reported in every run)\"; protected list contains only \"**/*_test.go\", \"test/e2e/**\", \"testdata/**\"",
+      "suggested_change": "Built-in protected paths: `.agent-proof.yaml`, `.github/workflows/**`, `quarantine.yaml`, Makefile verify target; require CODEOWNERS on them. `disable` entries carry owner and expiry. Add a break-glass label `agent-proof/bypass` honoured only when applied by a code owner, and a single stable required check `agent-proof / verdict` (aggregator, `if: always()`).",
+      "suggested_check": "Fixture: diff touching `.agent-proof.yaml` in implement phase is denied by PreToolUse and flagged by `tamper`; expired disable entry fails `agent-proof rules`."
+    },
+    {
+      "id": "SRE-3",
+      "severity": "major",
+      "section": "Compatibility and upgrade / Reusable workflows",
+      "claim": "Rollback and versioning of workflow vs CLI are undefined: a reusable workflow cannot reliably know its own ref, tags are mutable, and inner job names become required checks.",
+      "evidence": "\"reusable workflows are pinned by tag in consumers\" vs \"All third-party actions are pinned by SHA\"; Operational readiness: \"how to roll back (pin the previous tag)\"",
+      "suggested_change": "Release job bakes `AGENT_PROOF_VERSION` into each workflow file; CLI downloaded with checksum + cosign verify and cached; consumers pin by SHA with a version comment (Renovate). One stable aggregate required check name across versions.",
+      "suggested_check": "Framework CI: assert workflow file version constant equals the release tag; dogfood job checks `agent-proof version` output matches."
+    },
+    {
+      "id": "SRE-4",
+      "severity": "major",
+      "section": "CLI checks",
+      "claim": "Diff base is unspecified for CI: `--base origin/main` is absent with default shallow checkout, and push/dispatch/force-push events have no base.",
+      "evidence": "\"$ agent-proof tamper --base origin/main\"; table input \"git diff base..head\"",
+      "suggested_change": "Workflow passes `--base ${{ github.event.pull_request.base.sha }}` with `fetch-depth: 0` (or fetch of the merge-base); on push use `event.before`, all-zero or missing base -> exit 3 with a clear message, never a silent pass.",
+      "suggested_check": "testscript: shallow clone without base -> exit 3 and message; PR event fixture -> correct merge-base used."
+    },
+    {
+      "id": "SRE-5",
+      "severity": "major",
+      "section": "Operational readiness",
+      "claim": "Outage behaviour covers only the `deps` registry; GitHub releases (CLI download), vuln.go.dev (govulncheck), Vale/kubeconform schema downloads and the workshop cluster are not covered, and there is no exit code for 'infrastructure / unknown'.",
+      "evidence": "\"what happens when a registry is down (`deps` reports `unknown`, not `pass`, and the job fails only for new dependencies)\"; \"exit 0 when clean, 1 when a check finds violations, 2 on usage errors\"",
+      "suggested_change": "Add exit 3 = infrastructure/unknown, distinguished in the summary; per-dependency table (timeout, retries, outcome); vendor schemas and Vale styles in the release; scenario/eval cluster unavailability = INCONCLUSIVE, never a PR gate.",
+      "suggested_check": "testscript with network disabled: deps and vuln steps exit 3 with 'unknown', not 0 and not 1."
+    },
+    {
+      "id": "SRE-6",
+      "severity": "major",
+      "section": "User-facing view",
+      "claim": "The 3am operator cannot diagnose a red gate from the shown output: no rule ID, no docs link, no reproduce command with pinned version and SHAs, no GitHub annotations or job summary.",
+      "evidence": "Example output: \"internal/controller/reconcile_test.go:91  added skip         t.Skip(\\\"flaky on CI\\\")\" vs \"Every finding carries `rule` (an ID from `rules.yaml`), `file`, `line`, `message` and `fix`.\"",
+      "suggested_change": "Text output prints rule ID and fix per line; in GitHub Actions emit `::error file=,line=,title=<rule>::`, write a step-summary table across all jobs, and print a footer with `agent-proof <version> (<sha>) base=<sha> head=<sha>` and the exact `go run ...@<sha>` reproduce command; upload `-o json` as artefact.",
+      "suggested_check": "Golden tests for text output include rule ID and fix; golden test with GITHUB_ACTIONS=true asserts annotation lines and summary file content."
+    },
+    {
+      "id": "SRE-7",
+      "severity": "major",
+      "section": "Reusable workflows / Risks",
+      "claim": "No flaky-test policy: `-race -shuffle=on` will expose order-dependent and racy tests, and the only legitimate route for a known-flaky test is a per-PR justification that `tamper` flags.",
+      "evidence": "\"`go test -race -shuffle=on`\"; tamper finds \"added skips (`t.Skip` ...)\"; example \"t.Skip(\\\"flaky on CI\\\")\"",
+      "suggested_change": "Add `quarantine.yaml` (test id, issue URL, owner, expiry <= 14 days) honoured by tamper/inventory; print shuffle seed and reproduce command on failure; no automatic retry of gate jobs, retries only for infrastructure steps; roll out -race/-shuffle nightly first.",
+      "suggested_check": "Fixture: quarantined skip not flagged; expired quarantine fails; failing shuffled test output contains `-shuffle=<seed>`."
+    },
+    {
+      "id": "SRE-8",
+      "severity": "major",
+      "section": "Quality attributes",
+      "claim": "CI time budget covers only diff-only checks; the whole go-operator workflow (golangci cold, -race, inventory on base and head, govulncheck) has no budget, caching strategy or runner policy.",
+      "evidence": "\"Diff-only checks add ≤ 60 s to CI on kubepkg\"; \"`inventory` ... `go test -list`/`go test -json`\" between base and head",
+      "suggested_change": "State an SLO: go-operator.yml p90 <= 10 min on kubepkg and <= 3 min added to the critical path. Cache Go modules/build (go.sum key), golangci cache, agent-proof binary; inventory from head `go test -json` plus cached base list; concurrency cancel-in-progress; GitHub-hosted runners only for PRs.",
+      "suggested_check": "Pilot records per-job durations for 20 PR runs in the acceptance report; a framework CI job fails if dogfood p90 exceeds budget."
+    },
+    {
+      "id": "SRE-9",
+      "severity": "major",
+      "section": "Test plan / Pilot",
+      "claim": "go-operator.yml as specified fails on kubepkg on day one: no `manifests` or `verify` target, controller-gen not installed, no envtest tests, and `ct lint` version-increment fails on a static dev chart version.",
+      "evidence": "Doc: \"generated-code drift (`make generate manifests && git diff --exit-code`)\", \"envtest\", \"`ct lint`\". kubepkg/Makefile:3 `.PHONY: generate test build crds-for-group chart-crds docs screenshots`; Makefile:1 `CONTROLLER_GEN ?= $(shell go env GOPATH)/bin/controller-gen`; charts/kubepkg/Chart.yaml:7 `version: 0.0.0-dev`; release.yaml:47 sets version at package time; no `envtest` in any kubepkg .go file",
+      "suggested_change": "Workflow inputs: `generate` command, `verifyCommand`, `envtest: auto` (detect), `ctCheckVersionIncrement: false`, pinned controller-gen install; pilot PR includes a `verify` target.",
+      "suggested_check": "Pilot PR to kubepkg must be green on first run with only `.agent-proof.yaml` and workflow inputs changed (plus listed fixes)."
+    },
+    {
+      "id": "SRE-10",
+      "severity": "major",
+      "section": "Proposal / .agent-proof.yaml",
+      "claim": "Default `exclude` misses kubepkg's committed generated copies, so `size` and `diffCoverage` count one API change two or three times.",
+      "evidence": "\"exclude: - \\\"zz_generated.*\\\" - \\\"config/crd/**\\\"\"; kubepkg ci.yaml:25 `diff -r config/crd charts/kubepkg/files/crds`; Makefile:22-29 chart-crds and docs targets generate charts/kubepkg/files/crds and docs/reference",
+      "suggested_change": "Exclude via a `generated` list that also feeds the drift check, plus honouring `linguist-generated` in .gitattributes; kubepkg config adds `charts/*/files/crds/**`, `docs/reference/**`, `docs/img/*.svg`.",
+      "suggested_check": "Fixture: diff with a CRD change mirrored in chart copy counts only the API type lines."
+    },
+    {
+      "id": "SRE-11",
+      "severity": "major",
+      "section": "Security / Reusable workflows",
+      "claim": "Adopting the security job on kubepkg is red on the adoption PR: zizmor will flag tag-pinned actions, workflow-level write permissions on a PR build job, secrets interpolated in run, and unverified curl|tar.",
+      "evidence": "Doc: \"zizmor\", \"All third-party actions are pinned by SHA\". kubepkg ci.yaml:16 `uses: actions/checkout@v4`; docs.yaml:9-12 `pages: write`, `id-token: write` at workflow level with `pull_request`; release.yaml:46 `echo \\\"${{ secrets.GITHUB_TOKEN }}\\\" | helm registry login`; ci.yaml:34 `curl -fsSL ...prometheus...tar.gz | tar xz` without checksum",
+      "suggested_change": "Pilot plan explicitly includes fixing these findings (or a dated baseline file that only allows existing findings) before the security job becomes required.",
+      "suggested_check": "zizmor run on kubepkg after the pilot PR: zero findings or only baseline entries with expiry."
+    },
+    {
+      "id": "SRE-12",
+      "severity": "major",
+      "section": "Test plan / Pilot",
+      "claim": "Augmenting, not replacing: go-operator.yml does not cover kubepkg's real gates; replacing ci.yaml would silently drop them, and several steps duplicate.",
+      "evidence": "User story 3: \"get lint, envtest, diff coverage ... without writing CI myself\". kubepkg ci.yaml:40-80 8-leg kind e2e matrix; ci.yaml:30-31 `hack/chart-old-values.sh`; ci.yaml:32-38 promtool; docs.yaml:26-34 docs drift + mkdocs; duplicates ci.yaml:23 gofmt, :26 go vet, :27 go test, :29 helm lint",
+      "suggested_change": "State in the pilot plan: augment; remove gofmt/go vet/helm lint from ci.yaml in the same PR; keep e2e/docs/fuzz/release; offer an `extraSteps`/`needs` pattern so the aggregate verdict includes repo-specific jobs.",
+      "suggested_check": "After pilot: no check runs twice (compare job step lists); required checks = `agent-proof / verdict` + `e2e`."
+    },
+    {
+      "id": "SRE-13",
+      "severity": "major",
+      "section": "Scenario runner (v0.2)",
+      "claim": "Blast-radius controls are ineffective inside a pod and the workshop cluster is shared: context allow-list and Darwin check do nothing in-cluster, Chaos Mesh is cluster-scoped by default, and node loss on a tenant cluster means acting on parent-cluster VMs.",
+      "evidence": "\"The runner executes inside a pod on the workshop cluster, refuses to run on Darwin or against a context outside the allow-list\"; user story 4 \"node loss ... run it on a tenant cluster\"",
+      "suggested_change": "Boundary = per-run ServiceAccount with namespaced Role in a disposable tenant; Chaos Mesh with namespace filtering; lint rejects selectors without namespace; node faults only on nodes of a run-dedicated tenant cluster; Lease per target for concurrency; abortIf includes 'workshop in progress'.",
+      "suggested_check": "Runner self-test: `kubectl auth can-i --list` as runner SA shows no cluster-scoped write verbs; lint fixture with cluster-wide selector rejected."
+    },
+    {
+      "id": "SRE-14",
+      "severity": "major",
+      "section": "Scenario runner (v0.2)",
+      "claim": "Cleanup and leak check fail exactly when needed: if the runner pod dies (OOM, eviction, its own node-loss fault) cleanup never runs, and label-based leak check misses operator-created objects and external storage.",
+      "evidence": "\"cleanup with a leak check\"; research/05:400-405 `cleanup: # always runs` with `verifyNoLeaks: selector: \\\"test-run-id=${runId}\\\"`",
+      "suggested_change": "Every fault has a duration; runner pod anti-affinity to fault targets and high PriorityClass; out-of-band janitor CronJob removes runs older than maxDuration+grace and checks node qdiscs; disposable tenant as deletion unit; before/after inventory diff of cluster-scoped kinds and S3 prefix `runs/<runId>/` with lifecycle rule.",
+      "suggested_check": "Scenario fixture that kills the runner pod mid-fault; janitor must leave zero chaos CRs, qdiscs and run objects within maxDuration+grace."
+    },
+    {
+      "id": "SRE-15",
+      "severity": "minor",
+      "section": "Scenario runner (v0.2) / Security",
+      "claim": "How CI reaches the workshop cluster is unspecified; a kubeconfig secret in GitHub contradicts the trust boundary for PRs.",
+      "evidence": "\"run it on a tenant cluster, and attach `result.json`\"; Security: \"do not expose secrets to checks\"",
+      "suggested_change": "In-cluster runner (ARC scale set in a dedicated namespace or a pull-based controller), triggered only by schedule/workflow_dispatch/protected branches.",
+      "suggested_check": "Workflow lint: scenario jobs have no `pull_request` trigger."
+    },
+    {
+      "id": "SRE-16",
+      "severity": "minor",
+      "section": "Non-goals / Reusable workflows",
+      "claim": "Results are said to live in PR comments, but workflows run with `permissions: {}` on `pull_request`, where fork tokens cannot comment.",
+      "evidence": "\"Results live in CI artefacts and PR comments\" and \"workflows start with `permissions: {}`\"",
+      "suggested_change": "Use job summaries and annotations; optional comment via a separate `workflow_run` job that reads the artefact and never checks out PR code.",
+      "suggested_check": "Fork PR in framework CI produces summary and annotations without write permission."
+    },
+    {
+      "id": "SRE-17",
+      "severity": "minor",
+      "section": "Claude Code plugin / Test plan",
+      "claim": "Stop hook runs `make verify` on the developer Mac, contradicting 'never on the Mac'; for kubepkg a full `go test ./...` compiles helm v4 and client-go every stop.",
+      "evidence": "\"`Stop` ... hooks run `agent-proof gate`, which runs `make verify`\" vs \"run on the workshop cluster or in CI, never on the Mac\"",
+      "suggested_change": "Define `verify` as a fast local subset (changed packages, no kind/e2e), heavy suites only in CI; document a time cap for the Stop hook.",
+      "suggested_check": "Hook test asserts gate respects a `timeout` and reports exit 3 when exceeded."
+    },
+    {
+      "id": "SRE-18",
+      "severity": "minor",
+      "section": "Reusable workflows",
+      "claim": "Nightly mutation (and existing nightly fuzz) failures have no owner or notification route.",
+      "evidence": "\"Mutation testing (Gremlins on changed packages) runs nightly in v0.1\"; kubepkg fuzz.yaml:7-8 cron",
+      "suggested_change": "Nightly jobs open or update a single issue per repo on failure; stagger crons.",
+      "suggested_check": "Framework dogfood: forced nightly failure creates/updates the issue."
+    },
+    {
+      "id": "SRE-19",
+      "severity": "minor",
+      "section": "Quality attributes",
+      "claim": "The false-positive baseline cannot be measured as written: kubepkg has 43 merged PRs.",
+      "evidence": "\"on kubepkg's last 50 merged PRs, unjustified false positives ≤ 2\"; kubepkg `git log` latest merge \"Merge pull request #43\"",
+      "suggested_change": "Use all merged PRs (43) plus kuberoot PRs, or state the measure as a rate.",
+      "suggested_check": "Pilot report lists each PR and finding with classification."
+    },
+    {
+      "id": "SRE-20",
+      "severity": "minor",
+      "section": "Proposal / .agent-proof.yaml",
+      "claim": "`protected: testdata/**` blocks the fuzz workflow's own procedure of adding crashers to the corpus while fixing the bug.",
+      "evidence": "\"- \\\"testdata/**\\\"\"; kubepkg fuzz.yaml:3-5 \"keeps any input that breaks something as an artifact to add to testdata/fuzz\"",
+      "suggested_change": "Allow additions (not modifications/deletions) under `testdata/fuzz/**` in implement phase.",
+      "suggested_check": "Hook fixture: new file in testdata/fuzz allowed, edit of existing seed denied."
+    },
+    {
+      "id": "SRE-21",
+      "severity": "minor",
+      "section": "CLI checks",
+      "claim": "`deps` age ≥ 14 days blocks an emergency security fix that needs a fresh dependency.",
+      "evidence": "\"`deps` | new direct dependencies; for each: exists in registry, age ≥ 14 days\"",
+      "suggested_change": "Allow per-dependency exception with an advisory ID (GHSA/GO-) and expiry.",
+      "suggested_check": "Fixture: new dep <14 days with advisory exception passes; without fails."
+    },
+    {
+      "id": "SRE-22",
+      "severity": "question",
+      "section": "Operational readiness",
+      "claim": "Who is on call for agent-proof itself across ~15 repos, and how does one see which repo pins which version and which rules are disabled?",
+      "evidence": "\"how to see that it is used (`agent-proof` prints its version and enabled rules in every run summary)\"",
+      "suggested_change": "Add `agent-proof fleet` (reads pins and `.agent-proof.yaml` across listed repos via API) or rely on the Renovate dependency dashboard; name the owner for framework incidents.",
+      "suggested_check": ""
+    }
+  ],
+  "missing": [
+    "Exit code for infrastructure/unknown outcomes (distinct from violation).",
+    "Single stable required check name and break-glass procedure.",
+    "Total CI time budget, caching and runner policy.",
+    "Flaky-test quarantine policy.",
+    "Per-dependency outage table (GitHub releases, vuln.go.dev, schemas, workshop cluster).",
+    "Failure output contract for GitHub UI (annotations, step summary, reproduce command).",
+    "Scenario runner RBAC, concurrency lock, janitor and external-storage cleanup.",
+    "kubepkg pilot plan stating augment vs replace and the per-repo workflow inputs."
+  ],
+  "strengths": [
+    "`deps` reports unknown instead of pass on registry failure.",
+    "Mutation testing starts nightly and becomes a gate only after runtime is measured.",
+    "Runner computes the verdict and records env.json, which makes scenario failures reproducible."
+  ]
+}

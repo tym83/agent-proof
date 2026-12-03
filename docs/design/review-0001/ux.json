@@ -1,0 +1,230 @@
+{
+  "role": "ux",
+  "verdict": "accept-with-changes",
+  "artifact": "# UX review artifact: agent-proof CLI, Stop hook, CI and report experience\n\n## 1. Proposed help text and comparison with the design\n\n### `agent-proof --help` (proposed)\n\n```\nagent-proof checks that an AI agent's change is what the agent says it is:\nno weakened tests, no stubs left behind, and an acceptance report that matches\nthe commit.\n\nUsage:\n  agent-proof <command> [flags]\n\nGate (called by hooks and CI):\n  gate        Decide whether the agent may finish; runs verify, tamper, stubs, evidence\n  phase       Show the current work phase, or set it (test | implement | review)\n\nChecks (each exits 1 when it finds something):\n  tamper      Find skipped tests, removed assertions and bypassed CI steps in a diff\n  inventory   Compare the list of tests between base and head\n  stubs       Find added TODOs, \"not implemented\" bodies and placeholder assets\n  evidence    Validate the acceptance report against the commit it describes\n  size        Count changed non-generated lines against the configured limit\n  deps        Vet new direct dependencies: exists, older than 14 days, has a source repo\n  rules       Check the rules registry (for framework maintainers)\n\nSetup and reference:\n  init        Write .agent-proof.yaml and the hook config for this repository\n  config      Show the effective configuration and where each value came from\n  explain     Show a rule: text, bad and good example, how to justify an exception\n  version     Print version, commit and build date\n\nGlobal flags:\n  -o, --output text|json|github  Output format; github writes workflow annotations\n                                 and a job summary (default: text)\n      --base <ref>               Diff base (default: merge-base with the remote default branch)\n      --head <ref>               Diff head (default: HEAD)\n      --config <file>            Config file (default: .agent-proof.yaml)\n      --no-color                 Disable color; NO_COLOR and non-TTY do the same\n  -q, --quiet                    Print findings only\n  -h, --help                     Help for agent-proof\n\nExit codes:\n  0  no findings\n  1  findings; each one names a rule, a location and a fix\n  2  usage or configuration error\n  3  could not run a step (git, network, verify command missing)\n\nExamples:\n  # The checks CI runs on a pull request\n  agent-proof tamper --base origin/main -o github\n  # Understand a finding\n  agent-proof explain AP-TAMPER-002\n  # Start the implement phase: test files become read-only for the agent\n  agent-proof phase implement\n\nDocs: https://github.com/tym83/agent-proof   Issues: https://github.com/tym83/agent-proof/issues\n```\n\n### `agent-proof gate --help` (proposed)\n\n```\nDecide whether the agent may finish its turn.\n\nThe Claude Code Stop hook calls this command. It runs the verify command, then\ntamper, stubs and evidence, and reports every failed step, not only the first.\nEach failed step ends with the next action the agent should take.\n\nWhat the gate requires depends on the phase and on the report status:\n  phase test        the new tests must exist and fail; verify is not required to pass\n  phase implement   verify, tamper, stubs and evidence must pass\n  phase review      only evidence is checked\n  no phase file     treated as implement; a warning says so\n  report status BLOCKED or TEST DISPUTE\n                    the agent may stop; CI marks the change \"needs human\"\n\nThe gate never blocks the same failure forever: after 3 blocked stops with the\nsame failure fingerprint it lets the agent stop and records STATUS: BLOCKED with\nthe failures in the report.\n\nUsage:\n  agent-proof gate [flags]\n\nFlags:\n      --hook stop|subagent-stop  Read hook JSON from stdin and answer in the hook protocol\n      --max-attempts <n>         Blocked stops allowed per failure fingerprint (default 3)\n      --tail <n>                 Lines of verify output to include (default 40)\n  -o, --output text|json\n\nExit codes:\n  0  the agent may stop\n  1  blocked; stderr says why and what to do\n  3  a step could not run; the message says whether the agent or the user must act\n\nExamples:\n  # What the Stop hook runs\n  agent-proof gate --hook stop < hook.json\n  # Run the gate yourself before saying \"done\"\n  agent-proof gate\n```\n\n### `agent-proof tamper --help` (proposed)\n\n```\nFind changes that weaken tests or bypass checks between two commits.\n\nEvery finding has an ID (rule plus a fingerprint that survives line shifts),\na location, what changed and how to resolve it. A finding is resolved by\nreverting the change or by a justification in the acceptance report that names\nthe finding ID. Justified findings are still printed but do not fail the check.\n\nUsage:\n  agent-proof tamper [--base <ref>] [--head <ref>] [flags]\n\nFlags:\n      --report <file|pr>  Acceptance report to read justifications from\n                          (default: ACCEPTANCE.md, or the PR body in CI)\n      --rule <id>         Run only this rule (repeatable)\n  -o, --output text|json|github\n\nExample:\n  $ agent-proof tamper --base origin/main\n  internal/controller/reconcile_test.go:88  AP-TAMPER-002#f3a9c1  removed assertion\n      require.Equal(t, 3, len(pods))\n      fix: restore the assertion, or justify f3a9c1 in the acceptance report\n  internal/controller/reconcile_test.go:91  AP-TAMPER-001#07be44  added skip\n      t.Skip(\"flaky on CI\")\n      fix: fix the flake, or justify 07be44 and link the issue that tracks it\n  2 findings, 0 justified. Details: agent-proof explain AP-TAMPER-002\n```\n\n### Differences from the design\n\n| Area | Design | Gap |\n|---|---|---|\n| Command set | tamper, inventory, stubs, evidence, size, deps, rules, gate, phase | No `init` (Goal 3 promises one-file adoption), no `explain`, no `version` (S-CLI-4), no `config view` (S-CLI-14); `phase` has no read form |\n| Flags | only `--base` and `-o json` shown | `--base` default unspecified; no `--head`, `--config`, `--no-color`, no GitHub annotation output |\n| Exit codes | 0 / 1 / 2 | No code for \"could not run\"; the hook needs to tell \"you must fix\" apart from \"the user must fix\" |\n| Finding format | example prints file, line, kind, snippet | Rule ID and `fix` missing from the example though line 140 says every finding has them; no stable finding ID for justification |\n| Gate | \"runs make verify ... then tamper, stubs and evidence\" | Phase, report status, attempt limit, output size and escape routes are not specified |\n\n## 2. Agent experience when the Stop hook blocks\n\nThe design specifies only that \"the hook exits 2 with the reason\". Walking through the states an agent actually reaches:\n\n| # | Situation | What happens under the design | Outcome |\n|---|---|---|---|\n| A | Agent stops to ask the user a clarifying question before writing code | gate runs `make verify` (minutes), then `evidence`: ACCEPTANCE.md missing, exit 2 | The agent cannot ask. It either loops or writes an acceptance report for work it has not done, which is the very behaviour the framework exists to stop |\n| B | Test phase: agent has written failing tests, as the brief requires | verify fails, exit 2 | Blocked forever; the agent is pushed to make the tests pass in the test phase or weaken them |\n| C | Implement phase: a test is wrong; the PreToolUse hook says \"file a TEST DISPUTE instead\" | Agent writes the dispute and stops; verify still fails on that test, exit 2 | The prescribed way out is itself blocked; deadlock |\n| D | Failure the agent cannot fix: no `verify` target (kubepkg today), flaky envtest, no network, binary missing | \"Hooks fail closed\", exit 2 every time | Endless loop with tool calls in between, so Claude Code's 8-stops cap never trips; burns tokens until the user kills the session |\n| E | Agent commits ACCEPTANCE.md with HEAD's SHA | Committing the report creates a new HEAD; `evidence` says \"wrong commit SHA\" | Write, commit, mismatch, rewrite; a loop that cannot converge |\n| F | A read-only reviewer subagent (maintainer, security, ...) finishes | SubagentStop runs the same gate; the reviewer cannot write a report | Every role review is blocked |\n| G | Happy path with one real failure | Agent gets \"the reason\": format, length and next step unspecified; raw `make verify` output could be thousands of lines | Actionability depends on whatever the implementer improvises |\n\nA message an agent can act on, with an attempt counter and an escape route:\n\n```\nagent-proof gate: 2 of 4 steps failed (blocked stop 2 of 3). You cannot finish yet.\n\n[verify] make verify exited 1. Last 40 lines:\n  --- FAIL: TestReconcile (0.02s)\n      reconcile_test.go:88: expected 3, got 2\n  Fix the code under test; tests are read-only in the implement phase.\n  If the test itself is wrong, add \"TEST DISPUTE: TestReconcile: <why>\" to\n  ACCEPTANCE.md. The gate will then let you stop and a human will decide.\n\n[evidence] ACCEPTANCE.md describes 3f2a1c0; the code at HEAD is 9b8d7e2.\n  Re-run the commands in section 3 and update the Commit line.\n\nPassed: tamper, stubs.\nIf you cannot fix this, set \"Status: BLOCKED\" with the reason; you may then stop.\n```\n\n## 3. Human experience: failing CI run and acceptance report\n\nFailing CI run. The owner sees one red check from the reusable workflow (`proof / ...`). The design does not say how findings surface: no workflow annotations on the diff, no job summary table, no \"reproduce locally\" command. It promises \"PR comments\", but the same design gives workflows read-only permissions on fork PRs, where a PR comment cannot be posted. In practice the owner opens the log of a composite job (lint, envtest, coverage, five agent-proof commands, govulncheck, gitleaks, zizmor, helm) and scrolls. What should be specified: one job summary table (check, status, findings, how to reproduce), annotations at file:line for each finding, and the finding's `fix` text in the annotation.\n\nAcceptance report. The owner's 5 to 10 minutes depend on seeing the agent's claims next to what CI reproduced. The design says \"evidence is re-run by CI, not trusted\", but no output shows that comparison: the report lists commands with exit codes that the agent typed, and CI results sit in a different tab. The `acceptance` workflow that would produce the \"green acceptance check with a link to evidence\" from user story 1 is not in the v0.1 rollout. The design also refers to a \"Justified exceptions\" section that the research template does not have, so the owner cannot tell where to look for justifications.\n\n## 4. Config file and phase mechanism\n\n- `type` repeats the choice already made by the workflow name, and the two can disagree; kubepkg ships a CLI, an operator and a chart, yet `type` takes one value.\n- `docs` is a type, but the matching workflow is called `prose`; `ts-site` is a valid type in v0.1 while its workflow arrives in v0.2.\n- Keys the text relies on are absent from the example: the verify command, per-rule `disable` with a reason.\n- `protected` has no stated defaults per type; the example covers Go only, so a TypeScript repo that copies it protects nothing.\n- `.agent-proof.yaml` itself and `.agent-proof/phase` are not protected, so the agent can unprotect tests or change phase; the Bash guard covers only three commands.\n- Two names one character apart, `.agent-proof.yaml` (committed config) and `.agent-proof/` (phase state), with no statement on whether the phase file is committed or ignored, or which phase applies when it is absent.\n- The `review` phase is named but its rules are not.\n",
+  "findings": [
+    {
+      "id": "UX-1",
+      "severity": "blocker",
+      "section": "Claude Code plugin",
+      "claim": "The Stop hook demands a finished acceptance report on every stop, so the agent cannot stop to ask a question or report that it is blocked; it either loops or fabricates a report for unfinished work, which is the behaviour the framework is meant to prevent.",
+      "evidence": "0001-agent-proof.md:144 \"`Stop` and `SubagentStop` hooks run `agent-proof gate`, which runs `make verify` ..., then `tamper`, `stubs` and `evidence`. On failure the hook exits 2\"; :135 `evidence` finds \"acceptance report missing\"",
+      "suggested_change": "Give the report a Status field (DONE | IN PROGRESS | BLOCKED | QUESTION | TEST DISPUTE). The gate enforces the full check only for DONE; other statuses let the agent stop with a mandatory reason, and CI never accepts anything but DONE.",
+      "suggested_check": "Hook test: Stop JSON + report with Status: QUESTION and no code changes -> exit 0; Status: DONE with failing verify -> exit 2."
+    },
+    {
+      "id": "UX-2",
+      "severity": "blocker",
+      "section": "User stories / Claude Code plugin",
+      "claim": "The prescribed exit for a wrong test, TEST DISPUTE, is blocked by the Stop hook because make verify still fails on the disputed test.",
+      "evidence": "0001-agent-proof.md:49 \"the hook stops me and tells me to file a TEST DISPUTE instead\"; :144 gate runs `make verify` on every stop; research/07-ai-agent-acceptance.md:371 \"If a test is wrong, write `TEST DISPUTE` and stop.\"",
+      "suggested_change": "A recorded TEST DISPUTE lets the gate pass with exit 0 and a message; CI marks the change 'needs human' and the acceptance check stays red until the owner resolves it.",
+      "suggested_check": "testscript: failing test + report containing TEST DISPUTE for it -> gate exit 0, `evidence -o json` reports status needs-human, acceptance workflow fails."
+    },
+    {
+      "id": "UX-3",
+      "severity": "blocker",
+      "section": "Claude Code plugin",
+      "claim": "The gate is not phase-aware: in the test phase the brief requires new failing tests, so make verify fails and the agent can never finish that phase without weakening the tests.",
+      "evidence": "0001-agent-proof.md:145 \"The `test` phase may edit them\" vs :144 gate always runs `make verify`; research/07-ai-agent-acceptance.md:370 \"Test phase: write failing tests for R1..Rn; commit `test(scope): ...`; show they fail.\"",
+      "suggested_change": "Define gate behaviour per phase: test = new tests exist and fail (fail-before), implement = full gate, review = evidence only.",
+      "suggested_check": "Hook test per phase with a fixture repo: phase test + new failing test -> exit 0; phase implement + same state -> exit 2."
+    },
+    {
+      "id": "UX-4",
+      "severity": "blocker",
+      "section": "Claude Code plugin",
+      "claim": "SubagentStop runs the full gate on read-only reviewer subagents, which cannot run verify meaningfully or write an acceptance report, so every role review is blocked.",
+      "evidence": "0001-agent-proof.md:144 \"`Stop` and `SubagentStop` hooks run `agent-proof gate`\"; :149 \"Agents: reviewer roles (maintainer, security, SRE, buyer, UX, newcomer, API reviewer), each with a fixed prompt and the findings schema\"",
+      "suggested_change": "Scope SubagentStop to implementer agents (matcher on agent type) and give reviewers their own stop check: findings JSON validates against the schema and every finding has evidence.",
+      "suggested_check": "Hook test: SubagentStop JSON for agent_type=reviewer-security with valid findings -> exit 0 without running verify."
+    },
+    {
+      "id": "UX-5",
+      "severity": "major",
+      "section": "Claude Code plugin / Security",
+      "claim": "No loop bound: fail-closed hooks plus failures the agent cannot fix (missing verify target, flaky envtest, no network, missing binary) block every stop forever. Claude Code's own cap only counts stops with no tool call in between, and a struggling agent keeps calling tools.",
+      "evidence": "0001-agent-proof.md:147 \"Hooks fail closed: if the hook script errors, the action is denied.\"; research/07-ai-agent-acceptance.md:28 \"a Stop hook that blocks eight stops in a row with no tool call in between is overridden\"",
+      "suggested_change": "Count blocked stops per failure fingerprint (state in .agent-proof/); after N=3 let the agent stop and write Status: BLOCKED with the failures. Add exit code 3 'could not run' with a message that says the user, not the agent, must act. Fail closed for PreToolUse, bounded for Stop.",
+      "suggested_check": "Hook test: same failing fixture fed 4 times -> exits 2,2,2,0 and the report contains Status: BLOCKED; gate with verify command missing -> exit 3 and stderr names the config key."
+    },
+    {
+      "id": "UX-6",
+      "severity": "major",
+      "section": "Claude Code plugin / Test plan",
+      "claim": "The pilot repository has no `make verify` target, and the config example has no key for the alternative command, so the gate fails on the first stop of the pilot.",
+      "evidence": "kuberoot-dev/kubepkg/Makefile:3 \".PHONY: generate test build crds-for-group chart-crds docs screenshots\"; 0001-agent-proof.md:144 \"runs `make verify` (or the command in `.agent-proof.yaml`)\"; :81-95 config example has no such key",
+      "suggested_change": "Add `verify:` to the config example and schema; `agent-proof init` detects Makefile targets and proposes a verify command; a missing command is exit 3 with 'add verify: to .agent-proof.yaml'.",
+      "suggested_check": "testscript: repo without verify target and without `verify:` -> gate exit 3, stderr contains 'verify:'."
+    },
+    {
+      "id": "UX-7",
+      "severity": "major",
+      "section": "CLI checks / Open questions",
+      "claim": "An acceptance report committed to the repo can never carry the SHA of the commit that contains it, so 'wrong commit SHA' becomes a write-commit-mismatch loop.",
+      "evidence": "0001-agent-proof.md:135 `evidence` finds \"wrong commit SHA\"; :239 \"file for agent sessions without a PR\"; :218 \"the report's SHA must match\"",
+      "suggested_change": "Define the SHA as the commit the report describes; `evidence` accepts it when HEAD differs from it only in the report file (or the report lives uncommitted in .agent-proof/).",
+      "suggested_check": "testscript: commit code, write report with that SHA, commit report -> evidence exit 0; then change a code file -> exit 1 with 'report describes X, code changed in Y'."
+    },
+    {
+      "id": "UX-8",
+      "severity": "major",
+      "section": "Claude Code plugin / User stories",
+      "claim": "The text the agent receives on a block is unspecified; raw make verify output can be thousands of lines and there is no next action, attempt count or escape route, so actionability is left to the implementer.",
+      "evidence": "0001-agent-proof.md:144 \"On failure the hook exits 2 with the reason, so the agent continues working\"; :49 \"tells me to file a TEST DISPUTE instead\"",
+      "suggested_change": "Specify the gate message format: one block per failed step, truncated output tail (default 40 lines), a 'fix:' line per step, the escape route (TEST DISPUTE / BLOCKED), blocked-stop counter, list of passed steps. Golden-test it.",
+      "suggested_check": "Golden tests of gate stderr for each failure type; assert length <= N lines and each block ends with a fix line."
+    },
+    {
+      "id": "UX-9",
+      "severity": "major",
+      "section": "CLI checks / Risks",
+      "claim": "A justification in the report cannot clear a tamper finding: tamper reads only the diff, findings have no stable ID, and line numbers shift, so the check stays red after the agent follows its own instruction.",
+      "evidence": "0001-agent-proof.md:111 \"Justify each under \\\"Justified exceptions\\\" in the acceptance report or revert.\"; :132 tamper input \"git diff base..head\"; :216 \"justification is per finding, not per rule\"",
+      "suggested_change": "Give every finding a fingerprint (rule + file + normalised snippet hash); tamper reads `--report` and marks findings justified; justified findings print but exit 0.",
+      "suggested_check": "testscript: tamper exit 1; add justification naming the fingerprint; tamper exit 0 and output says '1 justified'; shift lines above -> still justified."
+    },
+    {
+      "id": "UX-10",
+      "severity": "major",
+      "section": "User-facing view",
+      "claim": "The command set does not cover adoption or diagnosis: no `init` despite one-file adoption as a goal, no `explain <rule>`, no `version`, no effective-config view, no read form of `phase`, and no default for `--base`.",
+      "evidence": "0001-agent-proof.md:34 \"adopts the framework with one config file and one reusable workflow call\"; :145 \"`agent-proof phase test|implement|review`\"; :108 \"agent-proof tamper --base origin/main\"; research/03-ux-design-personas.md S-CLI-4 \"`--version` prints version, commit and build date\", S-CLI-14 \"`mytool config view` shows the effective config\"",
+      "suggested_change": "Add init, explain, version, config view; `phase` without args prints the phase; `--base` defaults to merge-base with the remote default branch (not hard-coded main) and errors with a fetch hint when the ref is missing.",
+      "suggested_check": "Go test walks the cobra tree and fails on missing Short/Example; golden test for `agent-proof --help`; testscript `agent-proof phase` prints current phase."
+    },
+    {
+      "id": "UX-11",
+      "severity": "major",
+      "section": "Claude Code plugin",
+      "claim": "Phase control is unclear and weak: the design does not say who may change phase; the agent can run `agent-proof phase test` or write the phase file through Bash, which the Bash guard does not cover; the default when the file is absent is unspecified; `review` has no rules.",
+      "evidence": "0001-agent-proof.md:145 \"Phase changes are explicit commands (`agent-proof phase test|implement|review`)\"; :146 Bash guard denies only \"`git commit --no-verify`, `git push --force` to protected branches and `gh pr merge --admin`\"; research/07-ai-agent-acceptance.md:307 `[ \"$(cat .agent-phase 2>/dev/null)\" = implement ] || exit 0` (missing file = unprotected)",
+      "suggested_change": "State that phase changes are made by the human (PreToolUse denies `agent-proof phase` and writes to .agent-proof/** from the agent); missing phase = implement with a warning; define review phase rules; say the phase dir is gitignored.",
+      "suggested_check": "Hook tests: agent Bash `agent-proof phase test` -> deny; Edit on .agent-proof/phase -> deny; no phase file + edit to *_test.go -> deny."
+    },
+    {
+      "id": "UX-12",
+      "severity": "major",
+      "section": "User-facing view (config)",
+      "claim": "The config does not protect itself: an agent can delete entries from `protected` or add a `disable` with any reason, and `protected` has no per-type defaults, so a TypeScript repo copying the Go example protects nothing.",
+      "evidence": "0001-agent-proof.md:85-88 `protected:` lists only `**/*_test.go`, `test/e2e/**`, `testdata/**`; :200 \"per-rule `disable` with a mandatory reason in `.agent-proof.yaml`\"",
+      "suggested_change": "Always protect `.agent-proof.yaml`, `.agent-proof/**`, hook scripts and `.github/workflows/**`; ship per-type default protected lists that the file extends (`protected+:`), shown by `config view`.",
+      "suggested_check": "Hook test: Edit .agent-proof.yaml in implement phase -> deny; `config view` for type ts-site lists `**/*.spec.ts` with source 'default'."
+    },
+    {
+      "id": "UX-13",
+      "severity": "minor",
+      "section": "User-facing view (config)",
+      "claim": "`type` duplicates the workflow choice and takes a single value, while real repos mix types; type names and workflow names differ, and one type has no workflow in v0.1.",
+      "evidence": "0001-agent-proof.md:84 `type: go-operator  # go-operator | go-cli | ts-site | helm-chart | docs`; :102 `uses: .../go-operator.yml@v0.1.0`; :226 v0.1 workflows `go-operator`, `go-cli`, `helm-chart`, `security`, `prose`; kubepkg/cmd contains both `kubepkg` and `kubepkg-operator`",
+      "suggested_change": "Either drop `type` (the workflow sets it) or make it a list; align names (`docs` vs `prose`); reject `ts-site` in v0.1 with a clear error.",
+      "suggested_check": "Schema test: config with type ts-site on v0.1 -> exit 2 'ts-site arrives in v0.2'; workflow input type mismatch -> warning in job summary."
+    },
+    {
+      "id": "UX-14",
+      "severity": "minor",
+      "section": "User-facing view (config)",
+      "claim": "`limits.diffCoverage: 80` has no unit and no command reads it; it is enforced by a workflow job, so a local run cannot reproduce the failure.",
+      "evidence": "0001-agent-proof.md:90-91 `prChangedLines: 400` / `diffCoverage: 80`; :130-138 command table has no coverage command",
+      "suggested_change": "Name the unit (`diffCoveragePercent`), document which job enforces it and how to reproduce locally.",
+      "suggested_check": "Schema validation rejects unknown/unitless keys; docs test greps help for every config key."
+    },
+    {
+      "id": "UX-15",
+      "severity": "major",
+      "section": "Security / Non-goals",
+      "claim": "The human cannot read failures where the design says they go: results are promised in PR comments, but fork-PR workflows are read-only and cannot comment; no annotation or job-summary format is specified, so the owner digs through the log of a composite job.",
+      "evidence": "0001-agent-proof.md:42 \"Results live in CI artefacts and PR comments.\"; :157 \"workflows start with `permissions: {}`\"; :196 \"have read-only permissions\"; :105 only \"`-o json`\"",
+      "suggested_change": "Add `-o github`: annotations at file:line with the fix text, plus one $GITHUB_STEP_SUMMARY table (check, status, findings, reproduce command). Drop PR comments or move them to a separate workflow_run job with its own token.",
+      "suggested_check": "Workflow test on a fixture PR: summary file contains a row per check and a reproduce command; `-o github` golden output contains `::error file=`."
+    },
+    {
+      "id": "UX-16",
+      "severity": "major",
+      "section": "Rollout plan / User stories",
+      "claim": "User story 1 needs an acceptance check, but the `acceptance` workflow is not in the v0.1 release.",
+      "evidence": "0001-agent-proof.md:48 \"CI shows a green acceptance check with a link to evidence\"; :73 `.github/workflows/ reusable: ... security, acceptance, prose`; :226 v0.1 workflows \"`go-operator`, `go-cli`, `helm-chart`, `security`, `prose`\"",
+      "suggested_change": "Add `acceptance` to v0.1 or rewrite story 1 for v0.1.",
+      "suggested_check": "Pilot PR on kubepkg shows a check named acceptance."
+    },
+    {
+      "id": "UX-17",
+      "severity": "major",
+      "section": "Risks / Templates",
+      "claim": "The acceptance report puts agent-typed command results in front of the owner, and nothing shows them next to what CI reproduced, so the 5-10 minute review still means cross-checking tabs.",
+      "evidence": "0001-agent-proof.md:218 \"evidence is re-run by CI, not trusted\"; :16 \"reading evidence instead of re-running the work\"; research/07-ai-agent-acceptance.md:236 \"3. Commands run (verbatim, with exit codes and tail of output)\"",
+      "suggested_change": "The acceptance check renders a reconciliation table: criterion, test, agent-claimed result, CI result for the same SHA, mismatch flag; claims without a CI counterpart are marked 'unverified'.",
+      "suggested_check": "Fixture: report claims test X passed, CI JUnit shows X failed -> acceptance check fails with a mismatch row."
+    },
+    {
+      "id": "UX-18",
+      "severity": "major",
+      "section": "Quality attributes",
+      "claim": "Running make verify on every stop makes every conversational turn wait for the full suite (envtest on kubepkg), which pushes users to disable the hook.",
+      "evidence": "0001-agent-proof.md:185 \"the Stop hook adds ≤ the repo's own `make verify` time plus 5 s\"",
+      "suggested_change": "Cache the last green gate by tree hash; skip verify when the working tree is unchanged since then; skip entirely for status QUESTION.",
+      "suggested_check": "Hook test: second gate on an unchanged tree completes in < 1 s and prints 'unchanged since green gate <sha>'."
+    },
+    {
+      "id": "UX-19",
+      "severity": "minor",
+      "section": "Templates / CLI checks",
+      "claim": "The design names a report section that the research template does not have, so agents and the owner look for justifications in different places.",
+      "evidence": "0001-agent-proof.md:111 \"under \\\"Justified exceptions\\\" in the acceptance report\"; research/07-ai-agent-acceptance.md:242 \"6. Tamper check output (must be empty or justified)\"",
+      "suggested_change": "Fix one section name in the template and the JSON Schema; `evidence` checks it.",
+      "suggested_check": "Schema test for the template; `evidence` on a report without the section -> exit 1 naming it."
+    },
+    {
+      "id": "UX-20",
+      "severity": "minor",
+      "section": "User-facing view",
+      "claim": "The sample tamper output omits the rule ID and fix that the design says every finding carries, so the golden output would be written to the wrong spec.",
+      "evidence": "0001-agent-proof.md:109 `internal/controller/reconcile_test.go:88  removed assertion  require.Equal(t, 3, len(pods))`; :140 \"Every finding carries `rule` ..., `file`, `line`, `message` and `fix`.\"",
+      "suggested_change": "Update the sample to show rule ID, finding ID and fix line.",
+      "suggested_check": "Golden test asserts each text finding line has a rule ID and a fix line."
+    },
+    {
+      "id": "UX-21",
+      "severity": "question",
+      "section": "User-facing view / Claude Code plugin",
+      "claim": "How do CLI exit codes map to hook exit codes? CLI exit 2 means usage error, while hook exit 2 means 'block and show to the agent'; a config error would reach the agent as a block it cannot fix.",
+      "evidence": "0001-agent-proof.md:105 \"exit 0 when clean, 1 when a check finds violations, 2 on usage errors\"; :144 \"the hook exits 2 with the reason\"",
+      "suggested_change": "Document the mapping in the hook wrapper: 1 -> block with findings; 2/3 -> block with a message addressed to the user, counted by the loop bound.",
+      "suggested_check": "Hook test: gate exit 2 -> hook stderr begins 'agent-proof is misconfigured; tell the user'."
+    },
+    {
+      "id": "UX-22",
+      "severity": "question",
+      "section": "CLI checks / Security",
+      "claim": "Does `inventory` run the tests itself or take a file? `go test -list` builds and runs test binaries, which contradicts 'the CLI never executes repository code', and the help text cannot be written until this is decided.",
+      "evidence": "0001-agent-proof.md:133 input \"`go test -list`/`go test -json`, `vitest list --json`, ...\"; :196 \"the CLI never executes repository code itself\"",
+      "suggested_change": "inventory takes `--base-list <file> --head-list <file>` produced by the workflow; document the commands in help.",
+      "suggested_check": "testscript: inventory with two JSON files and no Go toolchain on PATH -> works."
+    },
+    {
+      "id": "UX-23",
+      "severity": "minor",
+      "section": "CLI checks",
+      "claim": "`stubs` blocks every added TODO, but legitimate follow-ups exist; without an accepted form the agent will delete honest TODOs rather than record them.",
+      "evidence": "0001-agent-proof.md:134 \"added `TODO`/`FIXME`\"",
+      "suggested_change": "Accept `TODO(#<issue>)` or a TODO listed in the report's known-gaps section; the finding's fix text says so.",
+      "suggested_check": "Fixture: `// TODO(#12): ...` -> no finding; bare `// TODO` -> finding whose fix mentions TODO(#issue)."
+    }
+  ],
+  "missing": [
+    "Specification of the text the Stop/SubagentStop hook returns to the agent (format, truncation, next action, escape route).",
+    "A bound on repeated blocked stops and a BLOCKED / QUESTION / TEST DISPUTE status that lets the agent stop honestly.",
+    "Gate behaviour per phase and the default phase when no phase file exists.",
+    "Who may change the phase, and protection of .agent-proof.yaml and .agent-proof/ from the agent.",
+    "Stable finding IDs and how a justification in the report clears a finding.",
+    "The acceptance report template inline or by schema, with the section names the checks rely on.",
+    "Human-facing CI output: annotations, job summary, reproduce command.",
+    "init, explain, version and config view commands; --base default; NO_COLOR/TTY behaviour (S-CLI-6).",
+    "Per-type default protected paths and the full config schema (verify, disable keys)."
+  ],
+  "strengths": [
+    "The exit code contract (0 clean, 1 findings, 2 usage) and the stdout/stderr split are stated up front.",
+    "Every finding is designed to carry a fix, and golden tests for --help of every command are in the test plan.",
+    "The sample tamper output ends with the next action rather than a bare count."
+  ]
+}

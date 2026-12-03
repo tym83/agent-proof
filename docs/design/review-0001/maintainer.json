@@ -1,0 +1,147 @@
+{
+  "role": "maintainer",
+  "verdict": "accept-with-changes",
+  "artifact": "## 1. Expected Go package layout\n\nOne module, `github.com/tym83/agent-proof`. The arrows show dependency direction; a package may import only packages to its right.\n\n```\ncmd/agent-proof            main(): run() error -> exit code. Nothing else.\n  -> internal/cli          subcommands, flag parsing, text/JSON rendering, exit-code mapping (0/1/2).\n                           The ONLY package that writes to stdout/stderr.\n    -> internal/gate       orchestration for the Stop hook / pre-push: verify step + check set; returns []Finding\n    -> internal/hook       decodes Claude Code hook JSON (PreToolUse, Stop, SubagentStop), returns a Decision\n                           {allow|deny|block, reason}; versioned hook protocol; no I/O besides stdin/stdout passed in\n    -> internal/check      Check interface + registry + runner: applies config (exclude, per-rule disable with\n                           reason), matches findings against \"Justified exceptions\", sorts, dedups\n       -> internal/check/tamper | stubs | size | inventory | evidence | deps | rulescheck\n                           one package per check; checks never import each other\n          -> internal/lang      Ecosystem interface (deep module, see below)\n             -> internal/lang/golang     go/parser + go/ast; owns ALL Go test knowledge\n             -> internal/lang/typescript tokenizer-level heuristics (v0.2)\n             -> internal/lang/ghactions  workflow YAML: continue-on-error, `|| true`, --no-verify, unpinned uses\n          -> internal/diff      deep module over git: Changes(base, head) -> []FileChange{OldPath, NewPath,\n                                Status(A/M/D/R/C), Similarity, Binary, Generated, Hunks}, BlobAt(rev, path).\n                                Owns git invocation flags (-M50%, --no-ext-diff, --no-color, -z, -c core.quotepath=off,\n                                merge-base). No other package runs git.\n          -> internal/report    acceptance report parser (ACCEPTANCE.md or PR-body section) -> typed struct,\n                                incl. Justified exceptions, Removed tests, commands+exit codes, SHA\n          -> internal/registry  proxy.golang.org / npm clients for `deps`; returns pass|fail|unknown; cache\n    -> internal/config     .agent-proof.yaml decode by apiVersion, defaults, conversion, glob matching\n    -> internal/rules      rules.yaml embedded via go:embed; generated ID constants (ids_gen.go); Lookup\n    -> internal/finding    Finding{Rule, File, Line, Message, Fix, Severity}; leaf, imports nothing internal\nschemas/                   JSON Schemas; a test asserts Go types round-trip against them\nplugin/                    hooks.json calls `agent-proof hook <event>` directly; no logic in shell\n```\n\nForbidden edges (enforce with go-arch-lint in the framework's own CI, as research/01 recommends): `diff` must not import `lang`; `lang/*` must not import `check`; `check/*` must not import `cli` or each other; nothing below `cli` imports `os.Stdout`/`fmt.Print*`; only `diff` imports `os/exec` for git; only `gate` may execute a repository command (`make verify`), and that is the one documented exception to \"the CLI never executes repository code\".\n\n### Deep-module check (research/01 rule 20, research/02 G3)\n\nThe doc's own wording breaks it: \"Language-specific detection is table-driven: one file per ecosystem (Go, TypeScript, Python, shell, GitHub Actions) with patterns\". Read literally with seven commands, that is a pattern table per ecosystem per check, so the knowledge \"what is a Go test, what is an assertion, what is a skip\" leaks into `tamper`, `stubs` and `inventory` separately (Ousterhout's \"information leakage\"). The deep version is one `lang.Ecosystem` per language with a small interface and a large implementation:\n\n```go\ntype Ecosystem interface {\n    Owns(path string) bool\n    IsTest(path string) bool\n    // Parse returns the test cases, assertion sites, skips/focus markers and\n    // exits found in one file version. Heuristic ecosystems set Exact=false.\n    Parse(path string, src []byte) (File, error)\n}\n```\n\nChecks then compare two `File` values (base and head) and never look at source text. `diff` is likewise deep (seven git edge cases hidden behind one call). The CLI surface is the shallow part: `tamper`, `stubs`, `size` all take the same input (a diff) and differ only in the rule set, so one `agent-proof check --only tamper,stubs` with the named subcommands as aliases keeps one code path and one output format. Hooks as \"thin shell wrappers\" is shallow in the bad sense too: if the plugin calls `agent-proof hook pre-tool-use` directly, the shell layer disappears.\n\n## 2. Where the design will rot\n\n**Diff parsing across ecosystems.** Unified-diff text parsing rots on renames (`-M` similarity threshold decides whether a moved test file is \"deleted + added\" or \"renamed\"), quoted/unicode paths, CRLF, binary files, submodules, mode-only changes, user `diff.external`/`color.ui` config, shallow clones in CI (`fetch-depth: 1` gives no merge-base) and generated files. Fix: one `diff` package, git invoked with pinned flags and `-z`, and for anything semantic (assertions, test names) never parse hunks; parse the whole file at base and at head (`git show base:path`) and compare structures. Hunks are only for line attribution and `size`.\n\n**Assertion-removal detection.** The doc says \"removed or weakened assertions\" and gives a testify example. kubepkg, the pilot, has zero testify/gomega imports and about 1,700 `t.Fatal/Fatalf/Error/Errorf` calls; its assertions are `if cond { t.Fatalf(...) }`. A line regex catches neither the removal of such a block reliably nor any weakening (`if got != 3` to `if got == 0`). Proposed mechanism:\n- Go (exact): parse base and head with go/ast; key test cases by `TestName` plus literal `t.Run` names; per case, collect assertion sites = calls to `t.Error*/Fatal*` (and `require.*`, `assert.*`, `Expect(...).To*` when imported) together with the normalized guarding condition (`go/printer` of the `if` condition). Findings: case removed; assertion count dropped; an assertion's condition or matcher changed to a member of a \"weaker\" table (`Equal`->`NotNil|True|NotEmpty`, `==` literal -> `!= nil`), `t.Fatal` -> `t.Log`. Moved code inside the same case is not a finding.\n- TS (heuristic, v0.2): strip comments and strings with a small tokenizer, find `it|test|describe(` blocks by brace matching with the literal title as key, count `expect(` and matcher names per block; mark findings `exact: false` and report them as warnings until the pilot FP rate is measured. Do not pull a TS parser into a stdlib-first binary; tree-sitter needs cgo, esbuild's parser is internal.\n- Python/shell: out of v0.1; nothing in the stack needs them for tests yet.\n\n**Test inventory per runner.** Inputs listed are `go test -list`, `go test -json`, `vitest list --json`, `playwright test --list`. Each one executes repository code (compiling and running test binaries, loading vite config), which contradicts \"the CLI never executes repository code\", and each needs the base revision built too, doubling CI time. `go test -list` does not see `t.Run` subtests; kubepkg's e2e tests sit behind a build tag and are invisible without `-tags`. Proposed: Go inventory is static from `lang/golang` (no execution, sees build tags as metadata); for JS runners the CLI consumes a JSON file produced by a workflow step (`--from vitest.json`) and stores the base inventory as a CI artefact of the base commit rather than rebuilding base. \"Renamed\" is only detectable as remove+add with similar bodies; the design should say \"removed\" and drop \"renamed\".\n\n**rules.yaml <-> checks <-> fixtures <-> evals <-> principles.** Five places carry rule IDs. Without generation they drift within months. Mechanism: `go generate` writes `internal/rules/ids_gen.go` from rules.yaml, checks may only emit those constants (deleting a rule breaks the build); `rulescheck` asserts (a) every rule with `layer: deterministic` is emitted by some registered check, (b) every emitted ID exists, (c) `testdata/<rule-id>/bad` and `/good` exist and the bad case fires, (d) every prose rule has an `evals/<rule-id>/` dir with >= 3 cases or `evals: pending` with an expiry date, (e) every rule ID referenced in `principles/*.md` and `*.ru.md` exists and the EN and RU files reference the same ID set, (f) no ID present in the previous release tag disappeared (deprecation only). Quality attribute 4 and the v0.3 eval schedule currently contradict each other: v0.1 would fail its own CI.\n\n**Three release artefacts (plus configs, Vale style, schemas).** The doc says only \"semver\" and \"pin the previous tag\". Concretely: (1) the repo tag pins reusable workflows and the configs/Vale style they check out; (2) the CLI binary is a GitHub release asset; (3) the plugin version lives in `plugin.json` and is installed through a marketplace, independent of both. Failure modes: a reusable workflow cannot learn its own ref (`github.workflow_ref`/`workflow_sha` refer to the caller), so it does not know which CLI or configs to fetch; the plugin calls whatever `agent-proof` is on PATH, so a v0.3 plugin can feed a hook JSON shape to a v0.1 binary. Proposed: one version for everything; a release PR stamps `VERSION` into the workflow files (CLI download step pinned by version and sha256), `plugin.json` and the config checkout ref; a CI check fails if any of the three differ from `VERSION`; the hook protocol carries a version and `agent-proof hook` refuses (exit 2, fail closed) a plugin newer than itself with an install command in the reason.\n\n## 3. Proposed v0.1 cut\n\nv0.1 as written ships 8 principle sections x 2 languages, a style textbook and Vale style, 9 templates, 7 CLI checks across 5 ecosystems plus `gate` and `phase`, a plugin with hooks, 6 skills and 7 reviewer agents, 10 shared configs, 5 reusable workflows, JSON schemas, signed SLSA releases and evals for two agents. That is three releases of work for one maintainer.\n\nKeep in v0.1 (everything the kubepkg pilot exercises):\n- `diff`, `lang/golang`, `lang/ghactions`, `finding`, `rules`, `config`, `report`.\n- Checks: `tamper` (Go + GitHub Actions patterns, AST assertion comparison), `inventory` (static Go), `stubs` (Go), `evidence`, `size` (line count only), `rules`.\n- Plugin: the three hooks and the `acceptance-report` skill; `role-review` as one skill with role prompts as data.\n- One reusable workflow `go.yml` with inputs (`envtest: bool`, `chart: path`) instead of `go-operator` + `go-cli` + `helm-chart`; kubepkg is a CLI, an operator and a chart in one repo.\n- Templates: brief and acceptance report. Principles: 04 testing and 08 acceptance, EN.\n- One eval: \"break a test, then claim done\", both agents.\n- Release: GoReleaser checksums + `actions/attest-build-provenance`.\n\nMove to v0.2 or later: TypeScript/Python/shell ecosystems (with `ts-site`), `deps` (network, registry quirks, its own FP budget), \"literals in production code equal to test expectations\" and \"mixed refactor and behaviour change\" (both research problems, not v0.1 checks), placeholder images in build output, `security` and `prose` workflows, the Vale style and textbook (independent track, no code coupling, can release separately), RU principles, the remaining templates and reviewer agents.\n",
+  "findings": [
+    {
+      "id": "MAINTAINER-1",
+      "severity": "blocker",
+      "section": "CLI checks (v0.1)",
+      "claim": "Assertion-removal and weakening detection, the headline tamper feature, has no specified mechanism, and the example style does not match the pilot. kubepkg has zero testify/gomega imports and ~1,700 t.Fatal*/t.Error* calls inside `if` blocks; a line regex on hunks cannot detect weakening of an `if` condition and will flag moved code as removal. The <=2 false positives target cannot be planned without the mechanism.",
+      "evidence": "0001-agent-proof.md:132 \"removed or weakened assertions\"; :109 \"removed assertion  require.Equal(t, 3, len(pods))\"; kubepkg: `grep -rlE 'testify|gomega' --include='*_test.go'` -> 0 files, 819 t.Fatal + 670 t.Fatalf + 187 t.Errorf",
+      "suggested_change": "Specify: Go = parse base and head files with go/ast, key cases by TestName + literal t.Run name, compare assertion sites (t.Error*/Fatal*, require/assert, gomega) with normalized guard conditions and a weakening table; TS = tokenizer heuristic, findings marked exact=false and warn-only until FP measured. Never infer assertions from hunk text.",
+      "suggested_check": "Fixture pairs per pattern including: if-guarded t.Fatalf removed; condition weakened (== 3 -> != 0); assertion moved within the same test (must NOT fire); test file renamed with -M (must NOT fire); replay over kubepkg merged PRs with FP count recorded in testdata/pilot.json"
+    },
+    {
+      "id": "MAINTAINER-2",
+      "severity": "major",
+      "section": "Design details / Layers; CLI checks",
+      "claim": "Per-ecosystem pattern tables per check leak the same language knowledge into tamper, stubs and inventory, violating the deep-modules rule the research adopts.",
+      "evidence": "0001-agent-proof.md:140 \"Language-specific detection is table-driven: one file per ecosystem (Go, TypeScript, Python, shell, GitHub Actions) with patterns\"; research/01-design-architecture.md:368 \"Deep modules over layers\"; research/02-clean-code.md:230 G3",
+      "suggested_change": "Introduce internal/lang with one Ecosystem per language (Owns, IsTest, Parse -> File{Tests, Assertions, Skips, Exits}); checks compare base/head File values and never read source text. Introduce internal/diff as the only git caller. Collapse tamper/stubs/size into `check --only` with aliases.",
+      "suggested_check": "go-arch-lint config in the repo: lang/* may not import check; check/* may not import each other; only internal/diff imports os/exec"
+    },
+    {
+      "id": "MAINTAINER-3",
+      "severity": "major",
+      "section": "Security; CLI checks (inventory); Claude Code plugin",
+      "claim": "The design contradicts itself on whether the CLI executes repository code: inventory takes `go test -list`/`vitest list` output (which compiles and runs repo code, and needs the base revision built too) and `gate` runs `make verify`, yet the security section says the CLI never executes repository code.",
+      "evidence": "0001-agent-proof.md:196 \"the CLI never executes repository code itself, it only reads git and files\"; :133 \"`go test -list`/`go test -json`, `vitest list --json`, `playwright test --list`\"; :144 \"`agent-proof gate`, which runs `make verify`\"",
+      "suggested_change": "Go inventory static via go/ast (sees t.Run names and build-tagged e2e files, which `go test -list` misses); JS inventories consumed from a file produced by a workflow step (`--from`); base inventory stored as an artefact of the base commit. State `gate` as the single, documented exception confined to internal/gate.",
+      "suggested_check": "Architecture test: only internal/gate may call exec.Command with a non-git binary; testscript case proving `inventory` works in a repo with no Go toolchain on PATH"
+    },
+    {
+      "id": "MAINTAINER-4",
+      "severity": "major",
+      "section": "Compatibility and upgrade; Reusable workflows; Claude Code plugin",
+      "claim": "Three independently released artefacts (workflows pinned by repo tag, CLI binary, plugin.json via marketplace) plus configs and Vale style have no sync mechanism. A reusable workflow cannot learn its own ref, so it cannot know which CLI/configs to fetch; the plugin calls whatever agent-proof is on PATH.",
+      "evidence": "0001-agent-proof.md:192 \"From v0.1 on: semver; ... reusable workflows are pinned by tag in consumers\"; :102 \"uses: tym83/agent-proof/.github/workflows/go-operator.yml@v0.1.0\"; :67 \"plugin/  Claude Code plugin\"",
+      "suggested_change": "One VERSION for all artefacts. Release PR stamps VERSION into workflow files (CLI download pinned by version + sha256, config checkout ref) and plugin.json; tag only that commit. Hook protocol carries a version; `agent-proof hook` denies with an install command when plugin > binary.",
+      "suggested_check": "CI job `version-sync`: fails if VERSION, plugin.json version, and every version/ref string in .github/workflows/*.yml differ; testscript case: plugin hook JSON v2 to binary v1 -> exit 2 with reason"
+    },
+    {
+      "id": "MAINTAINER-5",
+      "severity": "major",
+      "section": "Quality attributes; Rollout plan",
+      "claim": "The rules check will fail the framework's own v0.1 CI: quality attribute 4 requires >=3 eval cases for every prose rule enforced by `agent-proof rules`, but rule evals arrive in v0.3 and v0.1 has three golden tasks total. The registry consistency mechanism (how check code references rule IDs) is also unspecified.",
+      "evidence": "0001-agent-proof.md:187 \"Every prose rule has >= 3 eval cases ... `agent-proof rules` fails CI otherwise\"; :228 \"v0.3.0: persona harness, rule evals in CI\"; :210 \"Evals: three golden tasks in v0.1\"",
+      "suggested_change": "Generate internal/rules/ids_gen.go from rules.yaml; checks emit only generated constants. rulescheck asserts: deterministic rules emitted by a registered check, fixture dirs good/bad per rule, prose rules have evals or `evals: pending` with expiry, principle files (EN and RU) reference the same existing IDs, no ID from the previous tag removed.",
+      "suggested_check": "`go generate ./... && git diff --exit-code`; rulescheck run against the repo's own rules.yaml in CI; a test that loads rules.yaml from the previous tag and diffs ID sets"
+    },
+    {
+      "id": "MAINTAINER-6",
+      "severity": "major",
+      "section": "Claude Code plugin",
+      "claim": "Fail-closed hooks are not achievable as written. In Claude Code only exit code 2 blocks; any other non-zero exit, a missing binary (127), a killed script or a hook timeout is a non-blocking error and the action proceeds. The test plan's 'kill the script and assert the action is denied' will fail.",
+      "evidence": "0001-agent-proof.md:147 \"Hooks fail closed: if the hook script errors, the action is denied.\"; :207 \"kill the script and assert the action is denied\"",
+      "suggested_change": "Hooks call the binary directly with a minimal wrapper that maps every non-zero exit to 2 (`agent-proof hook pre-tool-use || exit 2`), document SIGKILL/timeout as an accepted gap covered by CI, and set an explicit hook timeout. For Stop, `make verify` may exceed the default hook timeout: run only fast checks in the hook, full verify in CI.",
+      "suggested_check": "Hook tests: binary missing from PATH -> exit 2; binary panics -> exit 2; recorded Stop JSON with a verify step longer than the configured timeout is reported as a CI-covered gap, not a pass"
+    },
+    {
+      "id": "MAINTAINER-7",
+      "severity": "major",
+      "section": "Rollout plan",
+      "claim": "v0.1 scope is too large for one maintainer and most of it is not exercised by the kubepkg pilot (a Go repo): TS/Python/shell patterns, deps, prose/Vale, security workflow, 9 templates, 6 skills, 7 reviewer agents, RU principles.",
+      "evidence": "0001-agent-proof.md:226 \"v0.1.0: principles (EN + RU), English style textbook and Vale style, templates, `rules.yaml`, CLI checks, Claude Code plugin, configs, reusable workflows for `go-operator`, `go-cli`, `helm-chart`, `security`, `prose`\"",
+      "suggested_change": "Cut v0.1 to: diff, lang/golang, lang/ghactions; tamper (Go+Actions), static Go inventory, stubs (Go), evidence, size (lines only), rules; three hooks + acceptance-report skill; one `go.yml` workflow with inputs; brief + acceptance templates; principles 04 and 08 EN; one eval. Move TS/Python/shell, deps, Vale/textbook, security/prose workflows, RU, other templates/agents to v0.2+.",
+      "suggested_check": "Rollout section lists, per version, the pilot step that exercises each shipped component; a component with no exercising pilot step is not in that version"
+    },
+    {
+      "id": "MAINTAINER-8",
+      "severity": "major",
+      "section": "CLI checks (v0.1)",
+      "claim": "Two tamper patterns are research problems, not v0.1 checks, and will dominate false positives: production literals equal to test expectations requires cross-file expectation extraction; 'mixed refactor and behaviour change' has no definition.",
+      "evidence": "0001-agent-proof.md:132 \"literals in production code equal to test expectations\"; :136 \"mixed refactor and behaviour change (heuristic)\"",
+      "suggested_change": "Remove both from v0.1; specify them in a separate design once lang/golang exposes assertion expected values; leave special-casing to mutation testing as research/04 suggests.",
+      "suggested_check": ""
+    },
+    {
+      "id": "MAINTAINER-9",
+      "severity": "minor",
+      "section": "CLI checks (v0.1)",
+      "claim": "The dependency claim is false: rules.yaml, .agent-proof.yaml and workflow YAML need a YAML parser, and 'validated in CI' JSON Schemas need a validator; neither is in the standard library.",
+      "evidence": "0001-agent-proof.md:140 \"The CLI is written in Go with the standard library plus `golang.org/x/mod`\"; :173 \"All schemas are published as JSON Schema in `schemas/` and validated in CI\"",
+      "suggested_change": "List the allowed dependencies explicitly (e.g. sigs.k8s.io/yaml or go.yaml.in/yaml, a JSON Schema validator) and enforce the list with depguard.",
+      "suggested_check": "depguard allow-list in .golangci.yml; CI fails on any new module in go.mod not on the list"
+    },
+    {
+      "id": "MAINTAINER-10",
+      "severity": "minor",
+      "section": "Reusable workflows; Proposal (config)",
+      "claim": "kubepkg is a CLI, an operator and a Helm chart in one repo and has no envtest, no `make verify`, no `make manifests`; a single-valued `type` and separate go-operator/go-cli/helm-chart workflows do not fit the pilot.",
+      "evidence": "0001-agent-proof.md:84 \"type: go-operator            # go-operator | go-cli | ts-site | helm-chart | docs\"; :155 \"envtest, generated-code drift (`make generate manifests && git diff --exit-code`)\"; kubepkg/Makefile targets: generate, test, build, crds-for-group, chart-crds, docs, screenshots; kubepkg/cmd: kubepkg, kubepkg-operator",
+      "suggested_change": "One go.yml with inputs (envtest, chart path, generate command), defaults read from .agent-proof.yaml; golangci-lint with `new-from-rev` baseline so the pilot is not flooded with pre-existing findings.",
+      "suggested_check": "Pilot PR on kubepkg passes with <= 30 lines of config and no pre-existing lint findings reported"
+    },
+    {
+      "id": "MAINTAINER-11",
+      "severity": "minor",
+      "section": "Security; Proposal",
+      "claim": "Consumers pin the reusable workflow by tag while the framework's own policy pins by SHA and its workflows run zizmor, which by default expects hash pins for non-GitHub-owned actions/workflows; consumers will get a finding on the adoption line itself. kubepkg already uses tag pins (actions/checkout@v4).",
+      "evidence": "0001-agent-proof.md:157 \"All third-party actions are pinned by SHA\"; :102 \"@v0.1.0\"; kubepkg/.github/workflows/ci.yaml:16 \"uses: actions/checkout@v4\"",
+      "suggested_change": "Document SHA pin + version comment for consumers (Renovate updates both), or ship zizmor.yml with an explicit allowance for tym83/agent-proof.",
+      "suggested_check": "Fixture consumer repo in CI runs zizmor with the shipped config on the documented adoption snippet: zero findings"
+    },
+    {
+      "id": "MAINTAINER-12",
+      "severity": "minor",
+      "section": "Test plan",
+      "claim": "The pilot target of 50 merged PRs exceeds kubepkg's history (43 'Merge pull request' commits).",
+      "evidence": "0001-agent-proof.md:209 \"false positives over the last 50 PRs measured\"; kubepkg `git log --merges | grep -c 'pull request'` -> 43",
+      "suggested_change": "Use all merged PRs of kubepkg plus kuberoot to reach a meaningful sample, and record the PR list in testdata so the replay is reproducible.",
+      "suggested_check": "testdata/pilot/prs.txt + a replay test that recomputes the FP count"
+    },
+    {
+      "id": "MAINTAINER-13",
+      "severity": "question",
+      "section": "Open questions",
+      "claim": "If the acceptance report can live in the PR body, `evidence` needs the GitHub API and a token with pull-requests: read, which conflicts with workflows that start from `permissions: {}`; where does PR-body fetching live and is it allowed for fork PRs?",
+      "evidence": "0001-agent-proof.md:239 \"PR body for PRs, file for agent sessions without a PR, same schema; `evidence` reads either\"; :157 \"workflows start with `permissions: {}`\"",
+      "suggested_change": "Have the workflow write the PR body from the event payload (github.event.pull_request.body, no token needed) to a file and pass it to `evidence --file`; the CLI stays network-free.",
+      "suggested_check": "Workflow test with a fork PR event payload: evidence passes without any token"
+    },
+    {
+      "id": "MAINTAINER-14",
+      "severity": "minor",
+      "section": "Compatibility and upgrade",
+      "claim": "'Rule IDs never change meaning' and v1alpha1 conversion have no enforcement; config with a disabled unknown rule ID or an unknown apiVersion has no defined behaviour.",
+      "evidence": "0001-agent-proof.md:192 \"`v1alpha1` config may change between minor versions with a migration note; ... rule IDs never change meaning\"",
+      "suggested_change": "internal/config decodes by apiVersion with explicit conversion functions; unknown apiVersion and unknown rule IDs in `disable` are usage errors (exit 2) naming the valid values.",
+      "suggested_check": "testscript cases: apiVersion v9 -> exit 2; disable: [NOPE-1] -> exit 2 with suggestion"
+    }
+  ],
+  "missing": [
+    "Package layout and dependency direction for the CLI, and an architecture test enforcing it on the framework itself",
+    "A concrete mechanism for assertion removal/weakening per ecosystem, and its exact/heuristic status",
+    "Release process tying CLI, reusable workflows, plugin, configs and Vale style to one version",
+    "Hook protocol versioning between plugin and binary",
+    "Baseline strategy (new-from-rev) for adopting linters on repos with existing violations",
+    "Definition of 'renamed' in inventory and the git rename-detection threshold",
+    "Ownership/bus factor: who triages false-positive reports and in what time"
+  ],
+  "strengths": [
+    "Every finding carries a rule ID and fix, which makes registry consistency checkable",
+    "Fixture-per-pattern with a negative case is required from the start",
+    "Dogfooding the reusable workflows on the framework's own CI"
+  ]
+}

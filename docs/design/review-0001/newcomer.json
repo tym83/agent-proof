@@ -1,0 +1,148 @@
+{
+  "role": "newcomer",
+  "verdict": "accept-with-changes",
+  "artifact": "## 1. Terms used before they are defined, or never defined\n\nLine numbers refer to docs/design/0001-agent-proof.md.\n\n| Term | First use | Status |\n|---|---|---|\n| `tier: 2` (frontmatter) | L4 | Never defined. What tiers exist, what tier 2 requires? (L161 mentions \"tiered design doc\" without saying what a tier is.) |\n| \"the owner\" | L12 | Never defined. Reads as one specific person; an adopter cannot tell whether \"owner\" is a role they play (repo maintainer) or a person outside their team. |\n| drift-evolver push guard | L22, L26 | Never defined. |\n| Habr heading format | L22 | Never defined (and irrelevant to an adopter). |\n| ETH study, METR, ImpossibleBench, \"model system cards\" | L22-24 | No citation in the doc; points to `test-system/research/`, which is outside the agent-proof repo. |\n| tamper detector | L23 | Defined only at L132 (`tamper` row). |\n| kuberoot field tests, binding plan, JSONL results, coverage audit, GIF evidence with a verifier | L26 | Never defined. |\n| AEP, damn.academy, kubepkg, kuberoot | L26, L50 | Project names never introduced; AEP is expanded once (Aenix Enterprise Platform) but kubepkg/kuberoot are not. |\n| persona walkthroughs | L26 | Defined at L167-169 (v0.3). |\n| workshop cluster | L35 | Never defined. Who owns it, how do I get access, is it required? |\n| \"the Mac\" | L35, L165, L204 | Never defined. Whose Mac? Is running locally forbidden for adopters too? |\n| eval cases / golden tasks | L36, L64, L74 | Partly defined at L187/L210; format of an eval case never given. |\n| Claude projects panel | L42 | Never defined. |\n| DORA-style metrics | L43 | Never defined. |\n| \"Russian calque dictionary exists in memory\" / calques | L44, L52 | \"memory\" never defined (whose memory? where?). \"calque\" unexplained for a non-linguist. |\n| Vale style | L44 | Tool never introduced. |\n| implement phase / phase | L49 | Defined at L145, and only partially (no default, no lifecycle, no list of what each phase allows besides protected paths). |\n| TEST DISPUTE | L49 | Never defined anywhere: no format, no file, no command, no reviewer. |\n| envtest | L50 | Never defined (controller-runtime test API server). |\n| diff coverage | L50, L91 | Never defined: coverage of changed lines? measured how, from what report (Go cover profile, lcov), against which base? |\n| tamper check, test inventory | L50 | Defined at L132-133. |\n| security baseline | L50 | Never defined; L155 lists govulncheck/gitleaks/zizmor but never calls them \"security baseline\"; there is also a separate `security` workflow (L73) whose content is never given. |\n| tenant cluster, \"upgrade from N-1\" | L51 | Never defined. |\n| `layer`, `incident` fields of rules.yaml | L64 | `layer` maps to L120-124 implicitly; `incident` never defined. |\n| reviewer roles | L67 | Listed at L149, but prompts/where they run never described. |\n| ct.yaml, kubeconform, zizmor, lefthook, Gremlins, testscript, helm-unittest, govulncheck, gitleaks | L68-69, L155, L206 | Tools named without one-line purpose. |\n| `protected` | L85 | Semantics only partly given (\"read-only for agents in implement phase\"); glob dialect unspecified. |\n| `prChangedLines` | L90 | Defined indirectly via `size` (L136): \"non-generated lines\". Added+deleted? |\n| `diffCoverage: 80` | L91 | Unit (percent?) and source never given. |\n| \"Justified exceptions\" section | L111 | Section of an acceptance report whose schema is never given. |\n| `gate` command | L144 | Not in the CLI table (L130-138). |\n| `phase` command | L145 | Not in the CLI table. |\n| `make verify` | L144, L151 | Assumes a Makefile target; contents expected never stated; config key for the alternative command never named. |\n| protected branches | L146 | Which ones? From config? From GitHub branch protection? |\n| CI-detection in non-test code; \"literals in production code equal to test expectations\" | L132 | Not explained; second one has obvious false-positive risk and no example. |\n| fixture test | L32, L138 | Format/location never stated. |\n| MADR 4, KEP production-readiness questions (PRR), EARS, \"clarification marker\" | L161, L178 | Never defined. |\n| persona card, attention budget, irritation threshold | L161 | Never defined. |\n| `research/05`, `research/06` | L165, L196 | Point outside the repo; adopter cannot read them. |\n| context allow-list, run-ID label, chaos-mesh, krkn, netem, abortIf, PromQL windows, leak check | L165 | Never defined. |\n| \"that suite is currently disabled upstream\" | L165 | Which suite, which upstream. |\n| Playwright MCP, Claude in Chrome | L169 | Not introduced. |\n| dev pod | L204 | Never defined. |\n| SLSA provenance, cosign keyless, SBOM | L196 | Standard but not expanded. |\n| pre-mortem | L214 | Not expanded. |\n| ADR-0001..0003 | L233-235 | Referenced as decisions but no file path. |\n\n## 2. Places where I could not tell what I, as an adopter, must do\n\n1. **Install the CLI and plugin.** The doc never says how to install `agent-proof` locally (go install? release binary? cosign verify?) or how to install the Claude Code plugin (L67, L142). Without the plugin, none of the hook stories (L49) apply.\n2. **Create and manage the phase.** L145 says hooks read `.agent-proof/phase`. Who creates it? Is it committed or gitignored? What happens when it is absent: no protection, or deny-all (fail closed, L147)?\n3. **TEST DISPUTE.** L49 tells the agent to \"file a TEST DISPUTE\". I do not know where (issue? file? PR section?), who resolves it, or what unblocks the agent.\n4. **Write the acceptance report.** `evidence` (L135) validates \"required sections\", \"commands without exit codes\", \"criteria without tests\". None of the sections are listed, there is no example, and Open question 1 (L239) has not decided file vs PR body. I cannot produce a passing report.\n5. **Provide `make verify`.** Must my repo have a Makefile? For a Vite site I would use `npm run verify`; the config key for that is not given (L144 \"or the command in `.agent-proof.yaml`\").\n6. **Choose the workflow.** Types are `go-operator | go-cli | ts-site | helm-chart | docs` (L84) but workflows are `go-operator, go-cli, ts-site, helm-chart, security, acceptance, prose` (L73). Is `docs` → `prose`? Are `security` and `acceptance` included in the type workflow, or must I call them as extra jobs (then it is not \"one workflow call\", Goal 3)?\n7. **Workflow inputs, triggers and permissions.** \"reusable workflow inputs\" are declared a public interface (L173) but none are listed. The doc shows only `jobs.proof.uses` (L99-103): no `on:` trigger, no `with:`, no `permissions:`. Callers of reusable workflows must grant permissions; the doc says read-only (L196) yet also says results go to PR comments (L42), which need `pull-requests: write`.\n8. **Base ref / checkout depth.** `tamper --base origin/main` (L108) needs full history; does the reusable workflow fetch it, and for which base on non-main targets?\n9. **Disable a rule.** L200 mentions \"per-rule `disable` with a mandatory reason\" but the YAML shape is absent from the config example.\n10. **Coverage for diff coverage.** For TS, which coverage tool/format must my repo emit, and where?\n11. **Test runner assumptions.** `inventory` (L133) only supports `vitest` and Playwright for TS. If my site uses Jest or no tests yet, what happens: skip, fail, or test-count drop from zero?\n12. **Lefthook for Codex.** L151 relies on a lefthook pre-push hook; is `configs/lefthook.yml` to be copied, extended, or referenced? Same question for all `configs/*` (golangci.yml, tsconfig.strict.json, eslint/biome): does the workflow use the framework's copy or mine?\n13. **Workshop cluster.** Goal 4 (L35) says scenarios run \"on the workshop cluster or in CI, never on the Mac\". As an outside adopter I have no workshop cluster; is CI (kind?) an acceptable substitute?\n14. **Upgrading `v1alpha1`.** L192: config \"may change between minor versions with a migration note\". Where are migration notes published?\n\n## 3. Attempt: `.agent-proof.yaml` and workflow for a Vite/TS site, from the doc alone\n\n```yaml\n# .agent-proof.yaml\napiVersion: agent-proof.dev/v1alpha1\nkind: Project\ntype: ts-site                 # listed at L84\nprotected:                    # GUESS: doc gives only Go patterns\n  - \"**/*.test.ts\"\n  - \"**/*.spec.ts\"\n  - \"e2e/**\"\n  - \"tests/**\"\nlimits:\n  prChangedLines: 400\n  diffCoverage: 80            # STUCK: from which report? lcov path?\nexclude:\n  - \"dist/**\"                 # GUESS\n  - \"src/**/*.gen.ts\"         # GUESS\nverify: \"npm run verify\"      # STUCK: key name never given (L144)\ndisable:                      # STUCK: shape never given (L200)\n  - rule: \"???\"               # rule IDs never listed\n    reason: \"...\"\n```\n\n```yaml\n# .github/workflows/proof.yml\nname: proof\non:\n  pull_request:               # GUESS: L196 implies pull_request\npermissions: {}\njobs:\n  proof:\n    uses: tym83/agent-proof/.github/workflows/ts-site.yml@v0.1.0   # STUCK: ts-site ships in v0.2.0 (L227), not v0.1.0\n    permissions:\n      contents: read\n      pull-requests: write    # STUCK: needed for PR comments (L42) vs \"read-only\" (L196)\n    with:                     # STUCK: no inputs documented (L173)\n      node-version: \"22\"      # GUESS\n      package-manager: npm    # GUESS\n  # STUCK: are these separate calls or included in ts-site.yml?\n  # acceptance:\n  #   uses: tym83/agent-proof/.github/workflows/acceptance.yml@v0.1.0\n  # security:\n  #   uses: tym83/agent-proof/.github/workflows/security.yml@v0.1.0\n```\n\nWhere I got stuck, in order:\n1. `ts-site.yml` does not exist at the only published tag in the doc; the user story pins `@v0.1.0` (L50) and the rollout puts ts-site in v0.2.0 (L227). I cannot adopt at all in v0.1.\n2. I do not know what `ts-site` runs (L155 lists jobs only for `go-operator`): lint config (eslint or biome? L68 says \"eslint/biome\"), typecheck with `tsconfig.strict.json`, build, vitest, Playwright, visual regression baselines location, accessibility tool.\n3. TS `protected` patterns, `exclude` patterns and the verify command key had to be guessed.\n4. No inputs, permissions or trigger documented for the reusable workflow.\n5. Whether acceptance/security/prose are part of the type workflow.\n6. Where the acceptance report must be for CI to pass on my first PR.",
+  "findings": [
+    {
+      "id": "NEWCOMER-1",
+      "severity": "blocker",
+      "section": "CLI checks (v0.1) / Open questions",
+      "claim": "The acceptance report is the core gate (Goal 2) but its schema and required sections are never defined, and file-vs-PR-body is still open; an adopter cannot write a passing report and `evidence` cannot be implemented.",
+      "evidence": "L135: \"acceptance report missing, wrong commit SHA, required sections empty, commands without exit codes, criteria without tests | `ACCEPTANCE.md`\"; L239: \"Should the acceptance report be a file in the repo (`ACCEPTANCE.md`) or a PR body section?\"",
+      "suggested_change": "Add the acceptance-report schema (section names incl. \"Justified exceptions\", required fields, an example) to the doc or an appendix and close Open question 1 before implementation.",
+      "suggested_check": "schemas/acceptance-report.json exists; `agent-proof evidence` golden tests run on templates/acceptance-report.md filled example and pass."
+    },
+    {
+      "id": "NEWCOMER-2",
+      "severity": "major",
+      "section": "Goals / Rollout plan",
+      "claim": "Goal 3 and the user-facing view promise ts-site adoption, but the ts-site workflow ships only in v0.2.0, and no job list is given for ts-site, go-cli, helm-chart, docs.",
+      "evidence": "L34: \"A repository of one of our five project types (Go operator, Go CLI, Vite/TS site, Helm chart, docs/article repo) adopts the framework with one config file and one reusable workflow call.\"; L227: \"v0.2.0: ... `ts-site` workflow with visual regression and accessibility\"",
+      "suggested_change": "Either scope Goal 3 to the v0.1 types or move a minimal ts-site workflow to v0.1; list the jobs of every type workflow as done for go-operator at L155.",
+      "suggested_check": "Each `.github/workflows/<type>.yml` named in L84 exists at the tag and is exercised by the framework's dogfood CI on a fixture repo of that type."
+    },
+    {
+      "id": "NEWCOMER-3",
+      "severity": "major",
+      "section": "User stories / Claude Code plugin",
+      "claim": "TEST DISPUTE is the prescribed escape hatch for agents but is never defined (format, location, who resolves it).",
+      "evidence": "L49: \"the hook stops me and tells me to file a TEST DISPUTE instead.\"",
+      "suggested_change": "Define TEST DISPUTE: where it is written (e.g. section of the acceptance report or a file), its schema, and who/what switches the phase to allow the edit.",
+      "suggested_check": "Hook test: denied Edit on a protected path returns a message pointing to the documented TEST DISPUTE location; schema validated in CI."
+    },
+    {
+      "id": "NEWCOMER-4",
+      "severity": "major",
+      "section": "API / Reusable workflows",
+      "claim": "Reusable workflow inputs are declared a public interface but none are documented; the example omits trigger and permissions, so an adopter cannot write a working caller.",
+      "evidence": "L173: \"The public interfaces are ... the reusable workflow inputs\"; L99-103 show only `uses: tym83/agent-proof/.github/workflows/go-operator.yml@v0.1.0`",
+      "suggested_change": "Add a full caller example (on:, permissions:, with:) and a table of inputs per workflow.",
+      "suggested_check": "actionlint on a fixture caller workflow in the framework's CI; inputs table generated from workflow_call definitions and diffed."
+    },
+    {
+      "id": "NEWCOMER-5",
+      "severity": "major",
+      "section": "Security / Non-goals",
+      "claim": "Results are said to live in PR comments, while workflows are said to have read-only permissions; posting PR comments needs pull-requests: write. The adopter cannot tell what permissions to grant.",
+      "evidence": "L42: \"Results live in CI artefacts and PR comments.\"; L196: \"the workflows run on `pull_request` ... have read-only permissions\"",
+      "suggested_change": "State the exact permissions each workflow needs, and how PR comments are posted for fork PRs (e.g. a separate workflow_run job) or drop PR comments.",
+      "suggested_check": "zizmor and a test that parses each reusable workflow and asserts the declared permissions match the documented table."
+    },
+    {
+      "id": "NEWCOMER-6",
+      "severity": "major",
+      "section": "Claude Code plugin",
+      "claim": "Phase mechanism is underspecified: who creates `.agent-proof/phase`, whether it is committed, and what happens when it is absent (unprotected vs fail-closed). `gate` and `phase` are not in the CLI table.",
+      "evidence": "L145: \"denies changes to `protected` paths when `.agent-proof/phase` contains `implement`\"; L147: \"Hooks fail closed\"; CLI table L130-138 lists no `gate` or `phase`",
+      "suggested_change": "Add `gate` and `phase` to the CLI table; define default phase, file location in .gitignore or not, and behaviour when missing.",
+      "suggested_check": "Hook tests with phase file absent / test / implement / review, each asserting the documented decision."
+    },
+    {
+      "id": "NEWCOMER-7",
+      "severity": "major",
+      "section": "User-facing view (.agent-proof.yaml)",
+      "claim": "Config fields referenced elsewhere are missing from the example and schema: the verify command key and per-rule `disable`; units of `diffCoverage` and the meaning of `prChangedLines` are not given.",
+      "evidence": "L144: \"runs `make verify` (or the command in `.agent-proof.yaml`)\"; L200: \"per-rule `disable` with a mandatory reason in `.agent-proof.yaml`\"; L91: \"diffCoverage: 80\"",
+      "suggested_change": "Show the complete v1alpha1 config with every field, its type, unit and default.",
+      "suggested_check": "schemas/config.json validates a complete example in CI; unknown keys rejected."
+    },
+    {
+      "id": "NEWCOMER-8",
+      "severity": "major",
+      "section": "Summary / Context",
+      "claim": "Large parts of the doc depend on unexplained in-house terms and external locations an adopter cannot access (workshop cluster, the Mac, the owner, drift-evolver, research/05, research/06, dev pod, memory).",
+      "evidence": "L35: \"run on the workshop cluster or in CI, never on the Mac\"; L165: \"follows `research/05`\"; L204: \"Run in CI and in the dev pod, never on the Mac\"; L44: \"The Russian calque dictionary exists in memory\"",
+      "suggested_change": "Add a Glossary section; replace in-house references with neutral terms (\"a Kubernetes cluster you control\", \"the maintainer\") and inline the needed parts of research/05 and /06.",
+      "suggested_check": "Docs lint: every term in a glossary list is defined before first use (simple script over the markdown)."
+    },
+    {
+      "id": "NEWCOMER-9",
+      "severity": "minor",
+      "section": "User-facing view",
+      "claim": "Project type `docs` has no workflow of the same name; `security`, `acceptance`, `prose` workflows have no stated relation to type workflows.",
+      "evidence": "L84: \"type: go-operator # go-operator | go-cli | ts-site | helm-chart | docs\"; L73: \"reusable: go-operator, go-cli, ts-site, helm-chart, security, acceptance, prose\"",
+      "suggested_change": "Map each type to the workflow(s) it needs and say whether security/acceptance are composed in or called separately.",
+      "suggested_check": "Dogfood CI includes a docs fixture repo calling the documented workflow."
+    },
+    {
+      "id": "NEWCOMER-10",
+      "severity": "minor",
+      "section": "CLI checks (v0.1)",
+      "claim": "`inventory` supports only vitest and Playwright for TS, and only Go and TS overall; behaviour for other runners or repos without tests is unspecified.",
+      "evidence": "L133: \"`go test -list`/`go test -json`, `vitest list --json`, `playwright test --list --reporter=json`\"",
+      "suggested_change": "State the supported runners per type and what `inventory` does for unsupported runners (unknown, not pass).",
+      "suggested_check": "Fixture with a Jest repo asserting the documented outcome."
+    },
+    {
+      "id": "NEWCOMER-11",
+      "severity": "minor",
+      "section": "CLI checks (v0.1)",
+      "claim": "Some tamper patterns are opaque and lack examples, so an adopter cannot predict false positives.",
+      "evidence": "L132: \"CI-detection in non-test code, literals in production code equal to test expectations\"",
+      "suggested_change": "Give one bad and one good example for each pattern in the doc or link to the fixture files.",
+      "suggested_check": "Every tamper pattern has positive and negative fixtures (already QA-1), plus doc examples generated from them."
+    },
+    {
+      "id": "NEWCOMER-12",
+      "severity": "minor",
+      "section": "Templates",
+      "claim": "Template terms are named without explanation: MADR 4, KEP production-readiness questions, EARS, clarification marker, persona attention budget, irritation threshold.",
+      "evidence": "L161: \"MADR 4 ADR ... KEP production-readiness questions ... the agent brief with EARS acceptance criteria ... the persona card with attention budget and irritation threshold\"",
+      "suggested_change": "One-line definition for each in a glossary, plus a link to the template file.",
+      "suggested_check": "Glossary lint as in NEWCOMER-8."
+    },
+    {
+      "id": "NEWCOMER-13",
+      "severity": "question",
+      "section": "Frontmatter",
+      "claim": "`tier: 2` is used without defining tiers; does the adopter's design doc have to pick a tier, and what changes per tier?",
+      "evidence": "L4: \"tier: 2\"; L161: \"the tiered design doc\"",
+      "suggested_change": "Define tiers and what each requires.",
+      "suggested_check": "Design-doc template schema enumerates tiers."
+    },
+    {
+      "id": "NEWCOMER-14",
+      "severity": "question",
+      "section": "Claude Code plugin / Codex",
+      "claim": "How do adopters install the CLI, the plugin and lefthook, and do the workflows use the framework's `configs/*` or the repo's own?",
+      "evidence": "L67: \"plugin/ Claude Code plugin: hooks, skills, agents\"; L151: \"for Codex the same commands run through `make verify`, a `lefthook` pre-push hook and CI\"",
+      "suggested_change": "Add an 'Adopting' section: install commands, plugin install, lefthook setup, config override rules.",
+      "suggested_check": "testscript e2e that follows the Adopting steps on an empty repo and ends with a green `agent-proof gate`."
+    }
+  ],
+  "missing": [
+    "Glossary of in-house and domain terms",
+    "Adopting/quick-start section (install CLI, plugin, lefthook; first PR walkthrough)",
+    "Acceptance report schema and example",
+    "TEST DISPUTE definition",
+    "Full .agent-proof.yaml field reference (verify command, disable, units, defaults)",
+    "Reusable workflow inputs, triggers and required permissions per workflow",
+    "Job list for go-cli, ts-site, helm-chart, docs workflows",
+    "Rule ID list or at least format of rule IDs",
+    "Phase lifecycle and default"
+  ],
+  "strengths": [
+    "Concrete CLI example with output and exit code (L107-114) makes the tamper check easy to understand",
+    "The go-operator workflow job list (L155) is specific enough to predict what CI will do"
+  ]
+}
