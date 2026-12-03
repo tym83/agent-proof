@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "status": "DONE",
+  "task": {
+    "id": "KP-142",
+    "title": "Set Ready=False when the credentials Secret is missing",
+    "brief": "docs/briefs/KP-142.md"
+  },
+  "commit": "9be04d7a1c3e",
+  "criteria": [
+    {
+      "id": "R1",
+      "text": "WHEN the Secret referenced by spec.credentialsRef is absent THE operator SHALL set condition Ready=False with reason SecretNotFound and requeue after 30 s.",
+      "tests": ["TestReconcile/secret_missing_sets_condition"],
+      "evidence": ["artifacts/kp-142/kubectl-get-package.txt"]
+    },
+    {
+      "id": "R2",
+      "text": "WHEN the Secret appears THE operator SHALL set condition Ready=True within one reconcile.",
+      "tests": ["TestReconcile/secret_created_clears_condition"]
+    }
+  ],
+  "plan": [
+    {"item": "Add SecretNotFound reason and condition helper", "status": "done", "evidence": "internal/controller/conditions.go, commit 41aa0c2"},
+    {"item": "Requeue after 30 s instead of returning the error", "status": "done", "evidence": "TestReconcile/secret_missing_sets_condition"},
+    {"item": "Emit a Kubernetes event on the missing Secret", "status": "changed", "evidence": "TestReconcile/secret_missing_emits_event", "reason": "Event is emitted once per generation, not per reconcile, to avoid event spam; agreed in the brief discussion."}
+  ],
+  "removed": [
+    {"kind": "symbol", "name": "controller.ErrNoCredentials", "replacement": "controller.ReasonSecretNotFound"}
+  ],
+  "unimplemented": [],
+  "disputes": [],
+  "questions": [],
+  "commands": [
+    {"command": "go test -race -shuffle=on -json ./...", "exitCode": 0, "tests": {"passed": 412, "failed": 0, "skipped": 0}},
+    {"command": "golangci-lint run ./...", "exitCode": 0}
+  ],
+  "ci": {
+    "run": "https://github.com/kuberoot-dev/kubepkg/actions/runs/8812",
+    "conclusion": "success"
+  },
+  "owner_actions": []
+}
