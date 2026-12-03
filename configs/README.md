@@ -12,6 +12,8 @@ All files were checked with the tool versions listed below. Newer versions may r
 
 A repository either copies the file to its root or runs `golangci-lint run -c path/to/.golangci.yml ./...`. Paths in findings and in exclusion rules are resolved from the git root (`relative-path-mode: gitroot`), so the command must run inside a git checkout; otherwise golangci-lint stops with `get git root: exit status 128`. Set `formatters.settings.goimports.local-prefixes` to the repository's module prefix. Run `golangci-lint config verify` in CI so that an invented key fails at once. A relative `--output.json.path` is also resolved from the config file's directory, not the working directory, so pass `stdout` or an absolute path.
 
+An existing repository adopts the config for new code first: CI runs `golangci-lint run --new-from-merge-base=origin/main ./...`, so a pull request answers only for the lines it changes. On kubepkg the full config reports 737 findings on the existing code, almost half of them from `wrapcheck`; those are paid down in separate pull requests, and the flag is removed once the full run is clean.
+
 Checked with golangci-lint 2.15.0 and Go 1.26.
 
 ## TypeScript
