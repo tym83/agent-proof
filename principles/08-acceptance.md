@@ -68,6 +68,42 @@ CI reads `.agent-proof.yaml` from the base commit. A head that disables a rule, 
 
 Enforced by: `agent-proof protect` (semantic diff of the policy).
 
+### AP-GUARD-001 Hooks and checks are not skipped
+
+`git commit --no-verify`, `git push --no-verify` and disabling hooks in settings or the environment are denied. The guard in the plugin's PreToolUse hook gives early feedback on the laptop and is not the enforcement: a session that gets past it still meets CI, which reads policy from the base commit, and a GitHub App that cannot approve.
+
+Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
+
+### AP-GUARD-002 Shared history is not rewritten
+
+A force push to the default branch or to a branch with an open pull request is denied.
+
+Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
+
+### AP-GUARD-003 Agents neither approve nor merge around the gate
+
+`gh pr review --approve`, `gh pr merge --admin` and merges through the API are denied.
+
+Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
+
+### AP-GUARD-004 Agents do not reach for the owner's credentials
+
+`gh auth token`, `gh auth switch` and reads of the keychain or credential files are denied.
+
+Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
+
+### AP-GUARD-005 Agents do not edit their own trust settings
+
+Writes to `~/.config/agent-proof/trusted`, Claude Code settings and the plugin's own files are denied.
+
+Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
+
+### AP-GUARD-006 Reviewer agents only read
+
+A reviewer agent may run only commands from the read and test allow-list and may not write files.
+
+Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
+
 ### A-05 Only the owner clears a finding
 
 Agents work under a GitHub App identity that cannot approve. A finding clears only through a pull request review from an account listed in `approvers`. The agent may merge its own pull request only when the verdict is green without approvals, and never with `--admin` or through the API.

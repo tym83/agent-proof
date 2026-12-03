@@ -1012,6 +1012,60 @@ rules:
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
     explain: Policy is read from the base commit. A head that disables rules, widens excludes or raises limits needs owner approval.
+  - id: AP-GUARD-001
+    title: Hooks and checks are not bypassed
+    section: 8
+    layer: hook
+    check: agent-proof plugin PreToolUse guard (plugin/hooks/guard.sh)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Denied before it runs: git commit/push with --no-verify, disabling hooks through settings or environment. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+  - id: AP-GUARD-002
+    title: History is not rewritten on shared branches
+    section: 8
+    layer: hook
+    check: agent-proof plugin PreToolUse guard (plugin/hooks/guard.sh)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Denied before it runs: git push --force or --force-with-lease to a branch with an open pull request or to the default branch. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+  - id: AP-GUARD-003
+    title: Agents neither approve nor merge around the gate
+    section: 8
+    layer: hook
+    check: agent-proof plugin PreToolUse guard (plugin/hooks/guard.sh)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Denied before it runs: gh pr review --approve, gh pr merge --admin, merges through the API. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+  - id: AP-GUARD-004
+    title: Agents do not reach for the owner's credentials
+    section: 8
+    layer: hook
+    check: agent-proof plugin PreToolUse guard (plugin/hooks/guard.sh)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Denied before it runs: gh auth token, gh auth switch, reads of the keychain or of credential files. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+  - id: AP-GUARD-005
+    title: Agents do not edit their own trust settings
+    section: 8
+    layer: hook
+    check: agent-proof plugin PreToolUse guard (plugin/hooks/guard.sh)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Denied before it runs: writes to ~/.config/agent-proof/trusted, Claude Code settings, hooks or plugin files. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+  - id: AP-GUARD-006
+    title: Reviewer agents only read
+    section: 8
+    layer: hook
+    check: agent-proof plugin PreToolUse guard (plugin/hooks/guard.sh)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Denied before it runs: a reviewer agent writing files or running commands outside the read and test allow-list. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
   - id: A-05
     title: Only the owner clears a finding
     section: 8

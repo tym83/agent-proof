@@ -3,12 +3,16 @@ Acceptance report. Paste everything from the begin marker to the end marker
 into the pull request body. The block between the markers is YAML; CI parses
 it and validates it against schemas/acceptance-report.v1.json, then compares
 it with what CI measured (evidence.json). Never commit this report; locally
-keep it in .agent-proof/report.md (git-ignored).
+keep it in .git/agent-proof/report.md, which git never tracks;
+`agent-proof report push` copies it into the pull request body.
 
 Rules: AP-REPORT-001, AP-REPORT-002, AP-REPORT-003, AP-API-001, A-03, A-04
 (principles/08-acceptance.md).
 
 Field notes:
+- needsApproval: findings the agent cannot clear itself (gate-file changes,
+  removed tests, policy changes), each with the finding ID, rule and reason.
+  They wait for the owner's review and do not block the Stop hook.
 - status: DONE, WIP, BLOCKED, QUESTION, TEST_DISPUTE or UNRESOLVED. Only DONE
   passes the gate. UNRESOLVED is set by the Stop hook, not by the agent.
 - criteria: one entry per EARS criterion of the brief; tests are test names
