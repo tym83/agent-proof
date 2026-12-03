@@ -1,0 +1,157 @@
+# CI of agent-proof itself.
+#
+# The CLI is built and tested from source (go.yml called on this repository),
+# but pull requests are judged by the last released CLI (acceptance.yml with
+# the version of the latest release), so a pull request cannot weaken the
+# checks that judge it (design 0001, trust model item 8). Before the first
+# release there is no CLI to judge with; the verdict job is then skipped and
+# the `release` job says so in a notice.
+name: ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  detect:
+    name: detect
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      go: ${{ steps.go.outputs.present }}
+      release: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Go module
+        id: go
+        run: |
+          if [ -f go.mod ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - name: Last released CLI
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          if tag=$(gh release view --repo tym83/agent-proof --json tagName --jq .tagName 2> "$RUNNER_TEMP/gh.err"); then
+            echo "Pull requests are judged by agent-proof $tag."
+            echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          elif grep -q "release not found" "$RUNNER_TEMP/gh.err"; then
+            echo "::notice title=agent-proof::No agent-proof release exists yet, so the self-verdict is skipped. From v0.1.0 on, pull requests are judged by the last released CLI (design 0001, trust model item 8)."
+          else
+            cat "$RUNNER_TEMP/gh.err" >&2
+            exit 3
+          fi
+
+  version:
+    name: version consistency
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: VERSION, plugin and workflow defaults agree
+        run: hack/check-version.sh
+
+  workflows:
+    name: actionlint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+      - name: Run actionlint
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          "$(go env GOPATH)/bin/actionlint" -color
+
+  hooks:
+    name: plugin hooks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck with the agent-proof config
+        run: |
+          cp configs/shell/.shellcheckrc .shellcheckrc
+          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh
+      - name: Plugin JSON files parse
+        run: |
+          for f in .claude-plugin/marketplace.json plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json \
+                   plugin/skills/role-review/findings.schema.json tests/hooks/cases/*.json; do
+            jq empty "$f"
+          done
+      - name: Hook tests
+        run: tests/hooks/run.sh
+      - name: Role review merge tests
+        run: tests/hooks/merge-findings-test.sh
+
+  go:
+    name: go
+    needs: [detect]
+    if: ${{ needs.detect.outputs.go == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/go.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
+    with:
+      lint-config: configs/go/.golangci.yml
+
+  security:
+    name: security
+    permissions:
+      contents: read
+    uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
+    with:
+      zizmor-config: configs/actions/zizmor.yml
+
+  prose:
+    name: prose
+    if: ${{ github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/prose.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
+    with:
+      styles-path: styles
+
+  verdict:
+    name: agent-proof
+    needs: [detect, go]
+    if: >-
+      ${{ always() && needs.detect.outputs.release != '' &&
+          (github.event_name == 'pull_request' || github.event_name == 'pull_request_review') }}
+    permissions:
+      contents: read
+      pull-requests: read # the CLI reads the PR body (report) and reviews (approvals)
+    uses: ./.github/workflows/acceptance.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
+    with:
+      version: ${{ needs.detect.outputs.release }}
+      go-tests: ${{ needs.detect.outputs.go == 'true' && 'agent-proof-go-tests' || '' }}
