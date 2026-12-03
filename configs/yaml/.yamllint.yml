@@ -1,0 +1,35 @@
+# agent-proof yamllint configuration (research/02-clean-code.md, HY2).
+# Lints plain YAML only: Helm templates are not valid YAML and are checked with
+# `helm lint --strict`, `ct lint` and kubeconform instead.
+extends: default
+
+ignore: |
+  **/templates/**
+  node_modules/
+  vendor/
+
+rules:
+  # Kubernetes manifests and workflows rarely start with "---"; requiring it is noise.
+  document-start: disable
+  # Long URLs, digests and CEL rules cannot be wrapped.
+  line-length:
+    max: 120
+    level: warning
+  # GitHub Actions uses the `on:` key; values must still be true/false, never yes/no.
+  truthy:
+    allowed-values: ["true", "false"]
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  # values.yaml files keep commented-out examples at any depth (helm create does this).
+  comments-indentation: disable
+  indentation:
+    spaces: 2
+    # Both list styles are common, and helm create mixes them in one values.yaml.
+    indent-sequences: whatever
+  # Duplicate keys silently override each other in Kubernetes objects.
+  key-duplicates: enable
+  # Catches values like 0755 or 1e3 that YAML parses as numbers.
+  octal-values:
+    forbid-implicit-octal: true
+    forbid-explicit-octal: true

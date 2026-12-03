@@ -1,0 +1,19 @@
+# agent-proof chart-testing (ct) configuration (research/02 HY1-HY4, research/04 section K).
+# Run: ct lint --config ct.yaml   (in CI, after fetching the target branch)
+chart-dirs:
+  - charts
+target-branch: main
+remote: origin
+# Every change to a chart bumps its version.
+check-version-increment: true
+validate-chart-schema: true
+validate-yaml: true
+# Maintainer names are not GitHub accounts in all our charts.
+validate-maintainers: false
+# Unknown or misspelled values must fail, not render silently.
+helm-lint-extra-args: --strict
+# Reuse the repository yamllint rules for Chart.yaml and values files.
+lint-conf: .yamllint.yml
+# Rendered manifests are validated against Kubernetes and CRD schemas.
+additional-commands:
+  - hack/kubeconform.sh {{ .Path }}
