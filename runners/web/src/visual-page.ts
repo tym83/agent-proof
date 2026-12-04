@@ -328,13 +328,25 @@ export function installVisualLib(deviations: PageDeviation[]): void {
       if (b.width < 2 || b.height < 2 || b.right <= 0 || b.left >= W) return;
       items.push({ ...b, el, text });
     };
+    // Fixed and sticky layers (headers, consent banners, chat buttons) lie
+    // over the page by design; V-03 checks what they cover.
+    const layered = new Map<Element, boolean>();
+    const inLayer = (el: Element | null): boolean => {
+      if (!el || el === document.body) return false;
+      const known = layered.get(el);
+      if (known !== undefined) return known;
+      const pos = getComputedStyle(el).position;
+      const v = pos === 'fixed' || pos === 'sticky' || inLayer(el.parentElement);
+      layered.set(el, v);
+      return v;
+    };
     for (const t of textNodes()) {
       const p = t.parentElement as Element;
-      if (p.closest('[data-overlay]')) continue;
+      if (p.closest('[data-overlay]') || inLayer(p)) continue;
       for (const r of rectsOf(t)) add(p, r, true);
     }
     for (const el of Array.from(document.querySelectorAll('a[href], button, input:not([type=hidden]), select, textarea'))) {
-      if (!visible(el) || el.closest('[data-overlay]')) continue;
+      if (!visible(el) || el.closest('[data-overlay]') || inLayer(el)) continue;
       for (const r of Array.from(el.getClientRects())) {
         add(el, { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }, false);
       }
@@ -451,6 +463,7 @@ export function installVisualLib(deviations: PageDeviation[]): void {
     for (const h of Array.from(document.querySelectorAll('h1, h2, h3'))) {
       if (!visible(h)) continue;
       const words: Box[] = [];
+      let lastWord = '';
       for (const t of textNodes(h, 50)) {
         const s = t.nodeValue ?? '';
         for (const m of s.matchAll(/\S+/g)) {
@@ -458,15 +471,18 @@ export function installVisualLib(deviations: PageDeviation[]): void {
           range.setStart(t, m.index ?? 0);
           range.setEnd(t, (m.index ?? 0) + m[0].length);
           const rr = range.getClientRects()[0];
-          if (rr && rr.width > 0) words.push({ left: rr.left, top: rr.top, right: rr.right, bottom: rr.bottom, width: rr.width, height: rr.height });
+          if (rr && rr.width > 0) {
+            words.push({ left: rr.left, top: rr.top, right: rr.right, bottom: rr.bottom, width: rr.width, height: rr.height });
+            lastWord = m[0];
+          }
         }
       }
       if (words.length < 3) continue;
       const ls = lines(words);
       if (ls.length >= 2 && ls[ls.length - 1].length === 1) {
-        const text = textOf(h);
-        const last = text.split(' ').pop();
-        emit(o, 'V-13', h, 'orphan ' + desc(h), `${h.tagName.toLowerCase()} "${text}" leaves "${last}" alone on its last line; use text-wrap: balance`);
+        const full = (h.textContent ?? '').replace(/\s+/g, ' ').trim();
+        // Headings that share a selector (a list of post titles) are told apart by their text.
+        emit(o, 'V-13', h, 'orphan ' + desc(h) + ' ' + full.slice(0, 80), `${h.tagName.toLowerCase()} "${textOf(h)}" leaves "${lastWord}" alone on its last line; use text-wrap: balance`);
       }
     }
     return o;
@@ -801,7 +817,9 @@ export function installVisualLib(deviations: PageDeviation[]): void {
         const hard = perLine > m.hardMax;
         emit(o, 'V-12', el, 'measure ' + desc(el),
           `${hard ? 'likely defect: ' : ''}"${snip(text)}" (${desc(el)}) runs at about ${perLine} characters per line at ${half(px(cs.fontSize))} px (want ${m.min}–${m.max}${hard ? `, never above ${m.hardMax}` : ''})`);
-      } else if (perLine < m.min && ls.length >= 3) {
+      } else if (perLine < m.min && ls.length >= 3 && full < 0.8 * vw()) {
+        // A paragraph that already spans the width of a phone screen cannot
+        // be wider; a narrow measure is reported only for narrow columns.
         emit(o, 'V-12', el, 'narrow ' + desc(el), `"${snip(text)}" (${desc(el)}) runs at about ${perLine} characters per line (want at least ${m.min})`);
       }
       const lh = cs.lineHeight === 'normal' ? 1.2 : px(cs.lineHeight) / px(cs.fontSize);

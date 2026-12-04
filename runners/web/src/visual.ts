@@ -86,7 +86,8 @@ export function sweepWidths(cfg: WebConfig): number[] {
 }
 
 // ranges turns [320, 360, 400, 480] into "320–400, 480 px" for a step of 40.
-export function ranges(widths: number[], step: number): string {
+export function ranges(all: number[], step: number): string {
+  const widths = [...new Set(all)].sort((a, b) => a - b);
   const parts: string[] = [];
   let start = widths[0];
   let prev = widths[0];
