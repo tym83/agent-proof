@@ -8,6 +8,10 @@ API, using the token in GH_TOKEN or GITHUB_TOKEN, and approver reviews on the
 head commit clear the finding IDs they list. With $GITHUB_STEP_SUMMARY set,
 the job summary puts the report's claims next to what CI measured.
 
+--no-report measures the code rules over history: it skips the AP-REPORT
+rules, lists them as not evaluated in the output and in evidence.json, and
+refuses --pr and --report, so the gate on a pull request cannot use it.
+
 Flags:
   -C directory
         run in this directory of the repository (default ".")
@@ -25,6 +29,8 @@ Flags:
         treat the change as a bug fix, so new tests must fail on the base code (AP-TEST-006)
   --head revision
         head revision; default: HEAD
+  --no-report
+        skip the AP-REPORT rules, for a pilot over pull requests merged before acceptance reports; not with --pr or --report
   -o format
         output format: text, json or github (default "text")
   --pr number
