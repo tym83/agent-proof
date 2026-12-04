@@ -32,8 +32,8 @@ The plugin gives the same feedback earlier, on the agent's own machine, so that 
 Install the CLI from a release and check its provenance:
 
 ```bash
-gh release download v0.1.1 --repo tym83/agent-proof --pattern 'agent-proof_0.1.1_darwin_arm64'
-gh attestation verify agent-proof_0.1.1_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.2.0 --repo tym83/agent-proof --pattern 'agent-proof_0.2.0_darwin_arm64'
+gh attestation verify agent-proof_0.2.0_darwin_arm64 --repo tym83/agent-proof
 ```
 
 In the repository you want to protect, run `agent-proof init`. It writes `.agent-proof.yaml`, a caller workflow and CODEOWNERS lines for the gate files, and prints the repository ruleset to apply. That ruleset makes `agent-proof / verdict` a required check, requires code-owner review for gate files and dismisses stale approvals. Until the ruleset exists, every verdict reports `AP-REPO-001`.
@@ -64,7 +64,7 @@ Persona walkthroughs ([runners/persona](runners/persona/README.md)) find what su
 
 ## Status
 
-Version 0.1 covers Go repositories, GitHub Actions and English prose, with warnings only for TypeScript tests. The site check and persona walkthroughs are in the main branch and ship with the next release. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for 0.2, and evals of the rules for 0.3.
+Version 0.2 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for 0.3.
 
 ## License
 

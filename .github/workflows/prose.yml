@@ -13,7 +13,7 @@ on:
         description: agent-proof release whose Vale style is used.
         type: string
         required: false
-        default: "0.1.1"
+        default: "0.2.0"
       paths:
         description: Space-separated git pathspecs of files to check.
         type: string
