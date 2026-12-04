@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tym83/agent-proof/schemas/finding.v1.json",
+  "title": "agent-proof finding, version 1",
+  "description": "One violation of one rule, as printed by `agent-proof <command> -o json` and stored in evidence.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "rule", "severity", "message"],
+  "properties": {
+    "id": {
+      "description": "Stable ID: the first 12 hex digits of a SHA-256 over the rule, file, enclosing scope, normalised code and occurrence index. Approvals list these IDs.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{12}$"
+    },
+    "rule": {"type": "string", "pattern": "^AP-[A-Z]+-[0-9]{3}$"},
+    "severity": {"enum": ["error", "warning"]},
+    "file": {"type": "string"},
+    "line": {"type": "integer", "minimum": 0},
+    "scope": {"description": "Enclosing function, test, make target or config key.", "type": "string"},
+    "test": {"description": "Test name as it appears in the code (TestName or TestName/subtest); dispute decisions match on it.", "type": "string"},
+    "message": {"type": "string", "minLength": 1},
+    "was": {"description": "The code the change removed or replaced.", "type": "string"},
+    "fix": {"type": "string"},
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["by", "via"],
+      "properties": {
+        "by": {"description": "Numeric GitHub user ID of the approver.", "type": "integer"},
+        "login": {"type": "string"},
+        "via": {"enum": ["approve", "dispute"]}
+      }
+    }
+  }
+}
