@@ -72,28 +72,41 @@ func Analyze(src []byte) ([]Item, error) {
 	if err := yaml.Unmarshal(src, &doc); err != nil {
 		return nil, fmt.Errorf("parse workflow: %w", err)
 	}
+	lines := strings.Split(string(src), "\n")
 	var out []Item
 	names := make([]string, 0, len(doc.Jobs))
 	for n := range doc.Jobs {
 		names = append(names, n)
 	}
 	sort.Strings(names)
+	jobs := keyLine(lines, 0, "jobs")
 	for _, n := range names {
 		j := doc.Jobs[n]
 		where := "jobs." + n
+		var items []Item
 		if truthy(j.ContinueOnError) {
-			out = append(out, Item{Kind: KindContinueOnError, Where: where, Code: "continue-on-error: " + fmt.Sprint(j.ContinueOnError)})
+			items = append(items, Item{Kind: KindContinueOnError, Where: where, Code: "continue-on-error: " + fmt.Sprint(j.ContinueOnError)})
 		}
 		if j.Uses != "" && !pinned(j.Uses) {
-			out = append(out, Item{Kind: KindUnpinned, Where: where, Code: "uses: " + j.Uses})
+			items = append(items, Item{Kind: KindUnpinned, Where: where, Code: "uses: " + j.Uses})
 		}
-		out = append(out, steps(where, j.Steps)...)
+		items = append(items, steps(where, j.Steps)...)
+		out = append(out, locate(lines, keyLine(lines, jobs, n), items)...)
 	}
-	out = append(out, steps("runs", doc.Runs.Steps)...)
-	for i := range out {
-		out[i].Line = lineOf(src, out[i])
-	}
+	out = append(out, locate(lines, keyLine(lines, 0, "runs"), steps("runs", doc.Runs.Steps))...)
 	return out, nil
+}
+
+// keyLine returns the index of the first line at or after from that starts
+// the mapping key, or from when there is none.
+func keyLine(lines []string, from int, key string) int {
+	re := regexp.MustCompile(`^\s*["']?` + regexp.QuoteMeta(key) + `["']?\s*:`)
+	for i := from; i < len(lines); i++ {
+		if re.MatchString(lines[i]) {
+			return i
+		}
+	}
+	return from
 }
 
 var testWords = regexp.MustCompile(`(?i)\b(test|tests|testing|check|lint|vet|verify|e2e|make|go|npm|pnpm|yarn|npx|vitest|jest|playwright|pytest|helm|kubeconform|golangci-lint|shellcheck)\b`)
@@ -153,21 +166,31 @@ func pinned(uses string) bool {
 	return ok && sha.MatchString(ref)
 }
 
-// lineOf finds the first source line that holds the item's code. sigs.k8s.io
-// /yaml does not keep positions, and the constructs are short enough to find
-// by text.
-func lineOf(src []byte, it Item) int {
-	needle := it.Code
-	if it.Kind == KindUnpinned {
-		needle = strings.TrimPrefix(it.Code, "uses: ")
-	}
-	if it.Kind == KindContinueOnError {
-		needle = "continue-on-error"
-	}
-	for i, l := range strings.Split(string(src), "\n") {
-		if strings.Contains(strings.Join(strings.Fields(l), " "), needle) {
-			return i + 1
+// locate sets the lines of the items of one job, searching from the job's
+// key: sigs.k8s.io/yaml does not keep positions, and the constructs are
+// short enough to find by text. Items with the same text take successive
+// occurrences, so two steps that use one action get their own lines.
+func locate(lines []string, from int, items []Item) []Item {
+	next := map[string]int{}
+	for i := range items {
+		needle := items[i].Code
+		switch items[i].Kind {
+		case KindUnpinned:
+			needle = strings.TrimPrefix(needle, "uses: ")
+		case KindContinueOnError:
+			needle = "continue-on-error"
+		}
+		start := from
+		if n, ok := next[needle]; ok {
+			start = n
+		}
+		for j := start; j < len(lines); j++ {
+			if strings.Contains(strings.Join(strings.Fields(lines[j]), " "), needle) {
+				items[i].Line = j + 1
+				next[needle] = j + 1
+				break
+			}
 		}
 	}
-	return 0
+	return items
 }
