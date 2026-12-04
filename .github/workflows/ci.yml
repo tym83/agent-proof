@@ -141,6 +141,11 @@ jobs:
     uses: ./.github/workflows/prose.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
       styles-path: styles
+      # The style's test fixtures and the textbook quote bad prose on purpose;
+      # the research quotes sources verbatim.
+      paths: >-
+        *.md :(exclude)*.ru.md :(exclude)styles/** :(exclude)style/**
+        :(exclude)research/** :(exclude)tests/**
 
   verdict:
     name: agent-proof
