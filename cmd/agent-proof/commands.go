@@ -136,7 +136,7 @@ for the hook.`,
 		familyCommand("tests", "removed, weakened, skipped, hollow and failing tests (AP-TEST, AP-PROD)", func(fs *flag.FlagSet, o *options) {
 			testFlags(fs, o)
 		}),
-		familyCommand("stubs", "placeholders in added code (AP-STUB-001)", nil),
+		familyCommand("stubs", "placeholders and special-cased test inputs in added code (AP-STUB)", nil),
 		familyCommand("api", "removed exported symbols, flags, chart values and CRD fields (AP-API-001)", func(fs *flag.FlagSet, o *options) {
 			reportFlags(fs, o)
 		}),

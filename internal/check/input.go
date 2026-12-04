@@ -267,8 +267,10 @@ func All() []Check {
 		{Rule: "AP-TEST-007", Family: FamilyTests, Run: typescriptTests},
 		{Rule: "AP-TEST-008", Family: FamilyTests, Run: testFailures},
 		{Rule: "AP-TEST-009", Family: FamilyTests, Run: goldenFiles},
+		{Rule: "AP-TEST-010", Family: FamilyTests, Run: testValuesChanged},
 		{Rule: "AP-PROD-001", Family: FamilyTests, Run: testDetection},
 		{Rule: "AP-STUB-001", Family: FamilyStubs, Run: stubs},
+		{Rule: "AP-STUB-002", Family: FamilyStubs, Run: specialCases},
 		{Rule: "AP-API-001", Family: FamilyAPI, Run: apiRemoved},
 		{Rule: "AP-SIZE-001", Family: FamilySize, Run: size},
 		{Rule: "AP-REPORT-001", Family: FamilyReport, Run: reportValid},
@@ -279,11 +281,14 @@ func All() []Check {
 }
 
 // OwnerOnly reports whether only an approver can clear a rule's findings:
-// gate files, policy, test changes, golden files and removed API. The Stop
-// hook does not block on them, because the agent cannot clear them itself.
+// gate files, policy, test changes, golden files, removed API and literals
+// that may be real constants of the domain. The Stop hook does not block on
+// them once the report lists them, because the agent cannot clear them
+// itself.
 func OwnerOnly(rule string) bool {
 	switch rule {
-	case "AP-GATE-001", "AP-GATE-002", "AP-TEST-001", "AP-TEST-002", "AP-TEST-004", "AP-TEST-009", "AP-API-001", "AP-SIZE-001":
+	case "AP-GATE-001", "AP-GATE-002", "AP-TEST-001", "AP-TEST-002", "AP-TEST-004", "AP-TEST-009", "AP-TEST-010",
+		"AP-STUB-002", "AP-API-001", "AP-SIZE-001":
 		return true
 	}
 	return false

@@ -321,3 +321,59 @@ func TestReadTestRun(t *testing.T) {
 		t.Errorf("failures (-want +got):\n%s", d)
 	}
 }
+
+func TestAnalyzeValues(t *testing.T) {
+	t.Parallel()
+	src := `package x
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+const vector = "abcdef"
+
+func TestValues(t *testing.T) {
+	t.Setenv("KEY", "made-up")
+	os.Setenv("MODE", "x")
+	cases := []struct {
+		in   string
+		want int
+		name string
+	}{{in: "table-input", want: 42, name: "case name"}}
+	t.Run("subtest name", func(t *testing.T) {
+		got := Parse([]byte(` + "`raw input`" + `), 7)
+		if got != 99 {
+			t.Errorf("Parse = %d, want %d", got, 99)
+		}
+		_ = fmt.Sprintf("message %d", 5)
+	})
+	_ = cases
+}
+`
+	f, err := golang.Analyze("x_test.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	codes := func(sites []golang.Site) []string {
+		var out []string
+		for _, s := range sites {
+			out = append(out, s.Code)
+		}
+		return out
+	}
+	tst := f.Tests[0]
+	if d := cmp.Diff([]string{`t.Setenv("KEY", "made-up")`, `os.Setenv("MODE", "x")`}, codes(tst.Env)); d != "" {
+		t.Errorf("env (-want +got):\n%s", d)
+	}
+	if d := cmp.Diff([]string{`"table-input"`, `"raw input"`, "7"}, codes(tst.Inputs)); d != "" {
+		t.Errorf("inputs (-want +got):\n%s", d)
+	}
+	if d := cmp.Diff([]string{`"table-input"`, "42", `"case name"`, `"raw input"`, "7", "99"}, codes(tst.Literals)); d != "" {
+		t.Errorf("literals (-want +got):\n%s", d)
+	}
+	if d := cmp.Diff([]string{`"abcdef"`}, codes(f.Literals)); d != "" {
+		t.Errorf("file literals (-want +got):\n%s", d)
+	}
+}

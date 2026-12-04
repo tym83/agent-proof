@@ -1,6 +1,6 @@
 Usage: agent-proof stubs [flags]
 
-placeholders in added code (AP-STUB-001)
+placeholders and special-cased test inputs in added code (AP-STUB)
 
 Runs the stubs rules on base..head with the policy of the base commit.
 

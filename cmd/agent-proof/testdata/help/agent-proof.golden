@@ -8,7 +8,7 @@ Commands:
   gate               fast local checks of the working tree for the Stop hook
   protect            gate files, policy, CI harness and suppressions (AP-GATE, AP-CI, AP-SUPP)
   tests              removed, weakened, skipped, hollow and failing tests (AP-TEST, AP-PROD)
-  stubs              placeholders in added code (AP-STUB-001)
+  stubs              placeholders and special-cased test inputs in added code (AP-STUB)
   api                removed exported symbols, flags, chart values and CRD fields (AP-API-001)
   size               changed lines over the limit (AP-SIZE-001)
   report             validate the acceptance report against the schema and the evidence (AP-REPORT)

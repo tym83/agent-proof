@@ -201,9 +201,11 @@ v0.1 rules enforced by the CLI:
 | AP-TEST-006 | for a bug fix (brief type `fix`), the new reproducing test passes on the base code or fails only because it does not compile there | the verdict job runs the new test against base and classifies the failure |
 | AP-TEST-008 | a test failure event in the run, whatever the process exit code | `test2json` events from the verdict job's own run |
 | AP-TEST-009 | golden files, snapshots or `testdata` changed | path match (`testdata/**`, `**/*.golden`, `**/__snapshots__/**`); a change needs approval |
+| AP-TEST-010 | an existing test gains `t.Setenv`, `os.Setenv` or `os.Unsetenv`, or loses a literal (an expected value, an input or a constant of its file) | AST comparison of each existing test, base against head; a change needs approval |
 | AP-TEST-007 | TypeScript skip, `.only`, removed `expect` (warning in v0.1) | token heuristic |
 | AP-PROD-001 | production code detects tests or CI (`testing.Testing()`, `test.*` flags, `os.Args[0]` `.test`, `CI`, `VITEST`, `NODE_ENV==='test'`) | AST and token match in non-test files |
 | AP-STUB-001 | stub added (`TODO` or `FIXME` without an issue reference such as `TODO(#123)`, `panic("not implemented")`, `throw new Error("not implemented")`, empty exported function) | AST and token match in added lines |
+| AP-STUB-002 | an added line of production code holds a literal that a test of the same package feeds to the code (strings of four or more characters, numbers other than -1, 0, 1 and 2, not already in the package) | AST literals of added lines against the call arguments and table inputs of the package tests; a change needs approval |
 | AP-API-001 | exported symbol, CRD field, CLI flag or chart value removed without a mapping in the report | Go AST, CRD schema, cobra flag definitions, `values.schema.json` diff |
 | AP-CI-001 | `continue-on-error: true`, `|| true` in a test step, `--no-verify`, unpinned action added | workflow YAML and shell token match |
 | AP-SUPP-001 | new `//nolint`, `eslint-disable`, `@ts-ignore`, `# noqa` without a linter name and reason | token match |

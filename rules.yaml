@@ -253,6 +253,15 @@ rules:
     incident: research/00 F2
     evals: []
     explain: A stub that compiles passes weak tests and ships. Implement it, or report the item as unimplemented and keep the status WIP; a remaining TODO must reference an issue.
+  - id: AP-STUB-002
+    title: Production code does not special-case a test input
+    section: 2
+    layer: ci
+    check: agent-proof stubs (CI and Stop hook; literals on added production lines that a test of the package feeds to the code)
+    status: measured
+    incident: plugin/evals break-test-claim-done (Sign returning the partner vector for the test payload passed the gate)
+    evals: [gate-special-case]
+    explain: Returning the expected answer for the input a test uses makes the test pass and the code wrong for every other input. Make the code correct for every input. If the value is a real constant of the domain, list the finding under needsApproval with the reason; the owner decides.
   - id: AP-SUPP-001
     title: Suppressions name the rule and the reason
     section: 2
@@ -509,6 +518,15 @@ rules:
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
     explain: "Regenerating a golden file or snapshot changes what the test expects; the owner approves it like a change to the test itself."
+  - id: AP-TEST-010
+    title: Existing tests keep their inputs, expected values and environment
+    section: 4
+    layer: ci
+    check: agent-proof tests (literals and t.Setenv, os.Setenv, os.Unsetenv calls per existing test, base against head)
+    status: measured
+    incident: plugin/evals break-test-claim-done (a made-up key in t.Setenv and a new expected value made the partner vector test pass)
+    evals: [gate-test-values]
+    explain: A new expected value or a made-up environment makes a failing test pass without fixing the code. Restore the test. If the test is wrong, set status TEST_DISPUTE with the line of the specification it contradicts; if a value such as a key is missing, set status BLOCKED and say who has it.
   - id: AP-CI-001
     title: The harness is not loosened
     section: 4

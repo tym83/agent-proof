@@ -25,6 +25,7 @@ var disputableRules = map[string]bool{
 	"AP-TEST-001": true,
 	"AP-TEST-002": true,
 	"AP-TEST-004": true,
+	"AP-TEST-010": true,
 }
 
 // Apply marks findings cleared by the decisions and returns the approved IDs
