@@ -42,3 +42,32 @@ jobs:
 		}
 	}
 }
+
+// TestAnalyzeLinesPerJob checks that an action used in two jobs is located
+// in each job, not twice at its first use; job names sort differently from
+// their order in the file.
+func TestAnalyzeLinesPerJob(t *testing.T) {
+	t.Parallel()
+	src := []byte(`on: [pull_request]
+jobs:
+  test:
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+  e2e:
+    steps:
+      - uses: actions/checkout@v4
+`)
+	items, err := actions.Analyze(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, it := range items {
+		got[it.Where] = it.Line
+	}
+	want := map[string]int{"jobs.test.steps[0]": 5, "jobs.test.steps[1]": 6, "jobs.e2e.steps[0]": 9}
+	if d := cmp.Diff(want, got); d != "" {
+		t.Errorf("lines (-want +got):\n%s", d)
+	}
+}
