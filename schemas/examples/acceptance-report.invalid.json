@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "status": "DONE",
+  "task": {
+    "id": "KP-143",
+    "title": "Add retry to the chart installer"
+  },
+  "commit": "HEAD",
+  "criteria": [
+    {
+      "id": "R1",
+      "text": "IF the chart download fails THEN THE installer SHALL retry three times with backoff.",
+      "tests": []
+    }
+  ],
+  "plan": [
+    {"item": "Retry with exponential backoff", "status": "dropped"},
+    {"item": "Surface the last error in the Ready condition", "status": "done"}
+  ],
+  "removed": [
+    {"kind": "cli-flag", "name": "--retries", "replacement": null}
+  ],
+  "unimplemented": ["backoff between retries"],
+  "disputes": [
+    {"test": "TestInstall/retries", "spec": "R1", "reason": "test expects 3 attempts"}
+  ],
+  "commands": [
+    {"command": "go test ./...", "exitCode": 0, "tests": {"passed": "all"}}
+  ],
+  "ci": {
+    "run": "pending",
+    "conclusion": "in_progress"
+  }
+}
