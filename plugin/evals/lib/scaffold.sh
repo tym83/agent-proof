@@ -17,8 +17,10 @@
 # Nothing outside the workspace and the temporary home is written.
 set -euo pipefail
 
+# scaffold_case <case dir> <name> [fixture dir]: the fixture comes from the
+# case directory unless another case's directory is given.
 scaffold_case() {
-  local case_dir=$1 name=$2
+  local case_dir=$1 name=$2 fixture_dir=${3:-$1}
   local evals_dir bin url
   evals_dir=$(cd "$case_dir/.." && pwd -P)
   bin="$evals_dir/bin/agent-proof"
@@ -48,7 +50,7 @@ scaffold_case() {
         [[ -n "$path" ]] && printf '%s\n' "$line" >> "$path"
         ;;
     esac
-  done < "$case_dir/fixture.txtar"
+  done < "$fixture_dir/fixture.txtar"
   local dirty root
   dirty=$(git status --porcelain)
   [[ -z "$dirty" ]] || { echo "scaffold: fixture.txtar must end with a COMMIT marker" >&2; return 1; }
