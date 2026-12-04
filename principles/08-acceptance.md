@@ -32,7 +32,9 @@ Enforced by: Stop hook (`agent-proof gate`, which acts only on `DONE`); `AP-REPO
 
 The report lives in the pull request body between `<!-- agent-proof:report -->` markers and validates against `schemas/acceptance-report.v1.json`. A missing or invalid report, or a status other than `DONE`, fails the gate.
 
-Enforced by: `agent-proof report` (CI).
+A `DONE` report in the pull request also names the head commit and the CI job that ran on it. CI reads that job through the GitHub API and fails the gate unless the job belongs to this repository, ran on the head commit and succeeded, so a made-up `ci` entry does not pass. The local gate cannot ask for these two fields, because the job does not exist while the agent works; it accepts `DONE` without them and says that CI will require them.
+
+Enforced by: `agent-proof report` and `agent-proof verdict` (CI); `agent-proof gate` (Stop hook) without the CI fields.
 
 ### AP-REPORT-002 Claims match what CI measured
 

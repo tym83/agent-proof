@@ -156,6 +156,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the CLI reads the PR body (report) and reviews (approvals)
+      actions: read # the CLI checks the CI job that a DONE report names
     uses: ./.github/workflows/acceptance.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
       version: ${{ needs.detect.outputs.release }}

@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tym83/agent-proof/internal/approval"
@@ -62,6 +63,10 @@ type Options struct {
 	Repo   string
 	PR     int
 	GitHub approval.GitHub
+	// WebHost is the host of the GitHub web pages, github.com or a GitHub
+	// Enterprise Server; a CI job URL in the report must be on it. Empty
+	// skips the host check.
+	WebHost string
 
 	Now     time.Time
 	Version string
@@ -116,6 +121,12 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 	reportText, err := loadReport(ctx, repo, opts, pr, in)
 	if err != nil {
 		return nil, err
+	}
+	if pr != nil {
+		in.CIRequired = true
+		if in.CIProblems, err = verifyCI(ctx, opts, r.headCommit, in.Report); err != nil {
+			return nil, err
+		}
 	}
 	if err := loadRuns(opts, in); err != nil {
 		return nil, err
@@ -207,6 +218,47 @@ func applyReviews(ctx context.Context, opts Options, pr *approval.PullRequest, r
 		notes = append(notes, fmt.Sprintf("pull request head is %s, this run judged %s; approvals count for %s only", pr.HeadSHA, r.headCommit, r.headCommit))
 	}
 	return notes, nil
+}
+
+// verifyCI checks the CI job that a DONE report names: its URL is a job of
+// this repository, of a run on the head commit, and the job succeeded. It
+// returns the problems for AP-REPORT-001, and an error only when the GitHub
+// API cannot be read.
+func verifyCI(ctx context.Context, opts Options, head string, r *report.Report) ([]string, error) {
+	if r == nil || r.Status != report.Done || r.CI == nil {
+		return nil, nil
+	}
+	ref, err := approval.ParseJobURL(r.CI.Run)
+	if err != nil {
+		return []string{"ci.run: " + err.Error()}, nil
+	}
+	var problems []string
+	if opts.WebHost != "" && !strings.EqualFold(ref.Host, opts.WebHost) {
+		problems = append(problems, fmt.Sprintf("ci.run is on %s, not on %s", ref.Host, opts.WebHost))
+	}
+	if !strings.EqualFold(ref.Repo, opts.Repo) {
+		problems = append(problems, fmt.Sprintf("ci.run names a job of %s, not of %s", ref.Repo, opts.Repo))
+	}
+	if len(problems) > 0 {
+		return problems, nil
+	}
+	job, err := opts.GitHub.Job(ctx, opts.Repo, ref.JobID)
+	if approval.IsNotFound(err) {
+		return []string{fmt.Sprintf("ci.run names job %d, which does not exist in %s", ref.JobID, opts.Repo)}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read CI job %d: %w", ref.JobID, err)
+	}
+	if job.RunID != ref.RunID {
+		problems = append(problems, fmt.Sprintf("job %d belongs to run %d, not to run %d of ci.run", ref.JobID, job.RunID, ref.RunID))
+	}
+	if job.HeadSHA != head {
+		problems = append(problems, fmt.Sprintf("job %d ran on commit %s, not on the head commit %s", ref.JobID, short(job.HeadSHA), short(head)))
+	}
+	if job.Status != "completed" || job.Conclusion != "success" {
+		problems = append(problems, fmt.Sprintf("job %d is %s with conclusion %q, not a finished success", ref.JobID, job.Status, job.Conclusion))
+	}
+	return problems, nil
 }
 
 var fixTitle = regexp.MustCompile(`^fix(\([^)]*\))?!?:`)

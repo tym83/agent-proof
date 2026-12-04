@@ -55,11 +55,16 @@ if [[ "$status" != "DONE" ]]; then
   exit 0
 fi
 
+# What the CI verdict requires beyond the local gate (commit and ci, which
+# cannot exist before CI has run); empty when the report already has it.
+ci_requires=$(jq -r '.ciRequires // empty' <<<"$out")
+
 # Owner-only findings listed in the report do not block; all others do.
 blocking=$(jq -c '[.findings // [] | .[] | select(((.ownerOnly // false) and (.listedInReport // false)) | not)]' <<<"$out")
 count=$(jq 'length' <<<"$blocking")
 if [[ "$count" -eq 0 ]]; then
   rm -f "$counter"
+  [[ -n "$ci_requires" ]] && say "the DONE claim passed the local checks; $ci_requires."
   exit 0
 fi
 
@@ -88,6 +93,6 @@ fi
 printf '%s %s\n' "$attempt" "$fingerprint" > "$counter"
 jq -cn --arg reason "agent-proof: the report says DONE, but the fast checks found $count problem(s) (attempt $attempt of $max_blocks):
 $summary
-Fix them and stop again. If you cannot, set the report status to BLOCKED, QUESTION or TEST_DISPUTE, explain why, and stop." \
+Fix them and stop again. If you cannot, set the report status to BLOCKED, QUESTION or TEST_DISPUTE, explain why, and stop.${ci_requires:+ The local checks do not ask for commit and ci: $ci_requires.}" \
   '{decision: "block", reason: $reason}'
 exit 0

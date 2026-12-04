@@ -128,7 +128,7 @@ on:
 permissions: {}
 jobs:
   verdict:
-    permissions: {contents: read, pull-requests: read}
+    permissions: {contents: read, pull-requests: read, actions: read}
     uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.1.0
   go:
     permissions: {contents: read}
@@ -208,7 +208,7 @@ v0.1 rules enforced by the CLI:
 | AP-CI-001 | `continue-on-error: true`, `|| true` in a test step, `--no-verify`, unpinned action added | workflow YAML and shell token match |
 | AP-SUPP-001 | new `//nolint`, `eslint-disable`, `@ts-ignore`, `# noqa` without a linter name and reason | token match |
 | AP-SIZE-001 | changed non-excluded lines over the limit | numstat |
-| AP-REPORT-001 | acceptance report missing, invalid or not `DONE` | schema validation of the PR body block |
+| AP-REPORT-001 | acceptance report missing, invalid or not `DONE`; in CI, a `DONE` report without the head commit or without a successful CI job of this repository on it | schema validation of the PR body block; the job named in `ci.run` read through the GitHub API |
 | AP-REPORT-002 | report claims differ from evidence (tests, counts, commands) | report vs `evidence.json` |
 | AP-REPORT-003 | criteria without a mapped test, or a mapped test that does not exist | report vs AST inventory |
 | AP-REPO-001 | the base branch lacks the required ruleset or CODEOWNERS for gate files | GitHub rules API, read-only |

@@ -56,7 +56,7 @@
     "commit": {
       "type": "string",
       "pattern": "^[0-9a-f]{7,40}$",
-      "description": "Head commit the report describes."
+      "description": "Head commit the report describes. The CI verdict requires it for DONE; the local gate does not."
     },
     "criteria": {
       "type": "array",
@@ -102,6 +102,7 @@
       }
     },
     "ci": {
+      "description": "A job of this repository's CI that ran on the head commit. The CI verdict requires it for DONE and checks through the GitHub API that the job exists, ran on the head commit and succeeded; the local gate does not require it.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -111,7 +112,8 @@
       "properties": {
         "run": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "description": "URL of the job: https://<host>/<owner>/<repo>/actions/runs/<run ID>/job/<job ID>."
         },
         "conclusion": {
           "enum": [
@@ -169,10 +171,6 @@
         ]
       },
       "then": {
-        "required": [
-          "commit",
-          "ci"
-        ],
         "properties": {
           "criteria": {
             "minItems": 1,

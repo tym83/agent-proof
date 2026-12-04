@@ -120,8 +120,10 @@ the job summary puts the report's claims next to what CI measured.`,
 			long: `Judges the working tree, uncommitted and untracked files included, against
 the merge base with the local report in .agent-proof/report.md. Exit 1
 when a finding blocks: one the agent can fix, or one only the owner can clear
-that the report does not list under needsApproval. With -o json it prints
-{"status": ..., "findings": [...]} for the hook.`,
+that the report does not list under needsApproval. A DONE report passes here
+without commit and ci, which the CI verdict requires; the output says so.
+With -o json it prints {"status": ..., "findings": [...], "ciRequires": ...}
+for the hook.`,
 			flags: func(fs *flag.FlagSet, o *options) {
 				dirFlag(fs, o)
 				outputFlag(fs, o)
@@ -237,7 +239,8 @@ func engineOptions(e env, o *options, command string, families []string) (engine
 		if api == "" {
 			api = e.getenv("GITHUB_API_URL")
 		}
-		opts.GitHub = approval.NewClient(api, token)
+		client := approval.NewClient(api, token)
+		opts.GitHub, opts.WebHost = client, client.WebHost()
 	}
 	if _, err := finding.ParseFormat(o.output); err != nil {
 		return engine.Options{}, usageError{msg: err.Error()}
@@ -358,6 +361,9 @@ func runGate(ctx context.Context, e env, o *options, args []string) (int, error)
 			if f.OwnerOnly && !f.ListedInReport {
 				fmt.Fprintf(e.stdout, "%s needs owner approval: list %s under needsApproval in the report.\n", f.Rule, f.ID)
 			}
+		}
+		if view.CIRequires != "" {
+			fmt.Fprintln(e.stdout, "note: "+view.CIRequires+".")
 		}
 	}
 	if view.Blocking() {

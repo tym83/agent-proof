@@ -181,6 +181,7 @@ stop_case "DONE with a gate-file finding listed in needsApproval is allowed" gat
 stop_case "DONE with an unlisted gate-file finding blocks" gate-done-gate-unlisted 1 block "needsApproval"
 stop_case "WIP with findings is allowed" gate-wip-stub 1 allow
 stop_case "DONE and clean is allowed" gate-done-clean 0 allow
+stop_case "DONE without commit and ci is allowed and says what CI requires" gate-done-no-ci 0 message "also needs commit"
 stop_case "CLI exit 3 is reported and does not block" "" 3 message "exit 3"
 stop_case "CLI exit 2 is reported and does not block" "" 2 message "exit 2"
 

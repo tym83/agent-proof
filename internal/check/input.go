@@ -40,6 +40,13 @@ type Input struct {
 	ReportLoaded bool
 	Report       *report.Report
 	ReportErr    error
+	// CIRequired is true in the CI verdict of a pull request: a DONE report
+	// must then name the head commit and a successful CI job on it. The
+	// local gate leaves it false, because that job cannot exist yet.
+	CIRequired bool
+	// CIProblems are what the engine found wrong with the CI job the
+	// report names, read through the GitHub API.
+	CIProblems []string
 
 	// HeadRun is the verdict job's own `go test -json` run of the head.
 	HeadRun *golang.TestRun

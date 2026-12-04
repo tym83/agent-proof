@@ -226,6 +226,9 @@ type GateResult struct {
 	// invalid, or "" without a report.
 	Status   string        `json:"status"`
 	Findings []GateFinding `json:"findings"`
+	// CIRequires says what the CI verdict will require of a DONE report
+	// beyond the local gate; empty when the report already has it.
+	CIRequires string `json:"ciRequires,omitempty"`
 }
 
 // Blocking reports whether the Stop hook must block: a finding the agent can
@@ -247,6 +250,19 @@ func GateView(o *Outcome) GateResult {
 	g.Status = string(o.ClaimedStatus)
 	if o.Report != nil {
 		listed = o.Report.ApprovalIDs()
+	}
+	if r := o.Report; r != nil && r.Status == report.Done {
+		var missing []string
+		if r.Commit == "" {
+			missing = append(missing, "commit (the head commit SHA)")
+		}
+		if r.CI == nil {
+			missing = append(missing, "ci (the URL of a job of this repository's CI that succeeded on the head commit)")
+		}
+		if len(missing) > 0 {
+			g.CIRequires = "before the pull request can merge, the report in its body also needs " + strings.Join(missing, " and ") +
+				"; add them after CI has run on the pushed commit, then run agent-proof report push"
+		}
 	}
 	for _, f := range o.Result.Findings {
 		if !f.Blocking() {
