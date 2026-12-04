@@ -177,6 +177,8 @@ expect_deny "reviewer agent may not run other commands" reviewer-curl "AP-GUARD-
 
 echo "# Stop hook"
 stop_case "DONE with a stub blocks" gate-done-stub 1 block "AP-STUB-001"
+stop_case "DONE with a stub names the file and line" gate-done-stub 1 block "- AP-STUB-001 internal/controller/reconcile.go:42: panic"
+stop_case "a finding without a file has no empty location" gate-done-report-invalid 1 block "- AP-REPORT-001: acceptance report invalid"
 stop_case "DONE with a gate-file finding listed in needsApproval is allowed" gate-done-gate-listed 1 allow
 stop_case "DONE with an unlisted gate-file finding blocks" gate-done-gate-unlisted 1 block "needsApproval"
 stop_case "WIP with findings is allowed" gate-wip-stub 1 allow

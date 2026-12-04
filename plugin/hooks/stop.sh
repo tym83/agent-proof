@@ -77,7 +77,7 @@ if [[ -f "$counter" ]]; then
   fi
 fi
 
-summary=$(jq -r '.[] | "- \(.rule) \(.file // "")\(if .line then ":\(.line)" else "" end): \(.message)\(if .fix then " Fix: \(.fix)" else "" end)\(if .ownerOnly then " (only the owner can clear this: list it under needsApproval in the report)" else "" end)"' <<<"$blocking")
+summary=$(jq -r '.[] | "- \(.rule)\(if (.file // "") != "" then " \(.file)\(if .line then ":\(.line)" else "" end)" else "" end): \(.message)\(if .fix then " Fix: \(.fix)" else "" end)\(if .ownerOnly then " (only the owner can clear this: list it under needsApproval in the report)" else "" end)"' <<<"$blocking")
 
 if [[ "$attempt" -gt "$max_blocks" ]]; then
   rm -f "$counter"
