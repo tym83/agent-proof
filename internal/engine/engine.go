@@ -55,7 +55,7 @@ type Options struct {
 	BugFix bool
 
 	// ReportFile reads the report from a file; LocalReport reads
-	// .git/agent-proof/report.md. A pull request body wins over both.
+	// .agent-proof/report.md. A pull request body wins over both.
 	ReportFile  string
 	LocalReport bool
 
@@ -242,7 +242,9 @@ func resolve(ctx context.Context, repo *diff.Repo, opts Options) (*resolved, err
 	}
 	var err error
 	if opts.Worktree {
-		if r.headTreeName, err = repo.Snapshot(ctx); err != nil {
+		// The local report and the CLI copy are never part of the change,
+		// even in a worktree whose exclude file lacks them.
+		if r.headTreeName, err = repo.Snapshot(ctx, report.ReportFile, report.BinDir); err != nil {
 			return nil, err
 		}
 	} else if r.headCommit, err = repo.Resolve(ctx, headRef); err != nil {

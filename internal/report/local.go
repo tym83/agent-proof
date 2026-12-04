@@ -6,42 +6,105 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// Local is the per-worktree state directory, .git/agent-proof. git never
-// commits it, so the report and the block counter cannot reach a pull
-// request by accident.
+// Paths of the local state in the work tree, relative to the repository
+// root. The report lives in the work tree and not under .git because Claude
+// Code refuses Write and Edit inside .git.
+const (
+	LocalDir   = ".agent-proof"
+	ReportFile = LocalDir + "/report.md"
+	// BinDir holds the copy of the CLI that the SessionStart hook puts on
+	// the agent's PATH. Only the hook writes it.
+	BinDir = LocalDir + "/bin"
+)
+
+// ExcludePatterns are the .git/info/exclude lines that keep the local state
+// out of commits and out of the gate's snapshot of the work tree. They name
+// the two paths only, because .agent-proof/ also holds committed gate files
+// such as flaky.yaml, and an excluded new flaky.yaml would be invisible to
+// the local gate.
+var ExcludePatterns = []string{"/" + ReportFile, "/" + BinDir + "/"}
+
+// Local is the local state of one worktree: the acceptance report in
+// .agent-proof/report.md of the work tree, and the Stop hook's state in
+// <git dir>/agent-proof, which git never commits and the agent never edits.
 type Local struct {
+	// Dir is the hook state directory, <git dir>/agent-proof.
 	Dir string
+	// Root is the top-level directory of the work tree.
+	Root string
 }
 
-// NewLocal returns the state directory inside a git directory.
-func NewLocal(gitDir string) Local { return Local{Dir: filepath.Join(gitDir, "agent-proof")} }
+// NewLocal returns the local state of the worktree at root with the given
+// git directory.
+func NewLocal(gitDir, root string) Local {
+	return Local{Dir: filepath.Join(gitDir, "agent-proof"), Root: root}
+}
 
 // ReportPath is the local acceptance report.
-func (l Local) ReportPath() string { return filepath.Join(l.Dir, "report.md") }
+func (l Local) ReportPath() string { return filepath.Join(l.Root, filepath.FromSlash(ReportFile)) }
+
+// legacyReportPath is where versions up to 0.1.1 kept the report. It is
+// read when the new file is missing; drop it one release after 0.2.0.
+func (l Local) legacyReportPath() string { return filepath.Join(l.Dir, "report.md") }
 
 // ReadReport returns the local report text; ok is false when there is none.
 func (l Local) ReadReport() (string, bool, error) {
-	data, err := os.ReadFile(l.ReportPath())
-	if errors.Is(err, os.ErrNotExist) {
-		return "", false, nil
+	for _, p := range []string{l.ReportPath(), l.legacyReportPath()} {
+		data, err := os.ReadFile(p) //nolint:gosec // G304: the path is built from the repository root
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", false, fmt.Errorf("read local report: %w", err)
+		}
+		return string(data), true, nil
 	}
-	if err != nil {
-		return "", false, fmt.Errorf("read local report: %w", err)
-	}
-	return string(data), true, nil
+	return "", false, nil
 }
 
 // WriteReport replaces the local report.
 func (l Local) WriteReport(text string) error {
-	if err := os.MkdirAll(l.Dir, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(l.ReportPath()), 0o750); err != nil {
 		return fmt.Errorf("write local report: %w", err)
 	}
 	if err := os.WriteFile(l.ReportPath(), []byte(text), 0o600); err != nil {
 		return fmt.Errorf("write local report: %w", err)
+	}
+	return nil
+}
+
+// Exclude appends to the exclude file at path the lines of ExcludePatterns
+// it does not have yet.
+func Exclude(path string) error {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: git names the exclude file
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("read %s: %w", path, err)
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	have := strings.Split(text, "\n")
+	var add []string
+	for _, p := range ExcludePatterns {
+		if !slices.Contains(have, p) {
+			add = append(add, p)
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	text += "# agent-proof: the local acceptance report and the CLI copy\n" + strings.Join(add, "\n") + "\n"
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
 }

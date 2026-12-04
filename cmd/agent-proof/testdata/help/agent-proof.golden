@@ -12,7 +12,7 @@ Commands:
   api                removed exported symbols, flags, chart values and CRD fields (AP-API-001)
   size               changed lines over the limit (AP-SIZE-001)
   report             validate the acceptance report against the schema and the evidence (AP-REPORT)
-  report push        publish .git/agent-proof/report.md to the pull request body
+  report push        publish .agent-proof/report.md to the pull request body
   report set-status  set the status of the local report
   task start         reset the report and the block counter for a new task
   explain            print the rationale, check and fix of a rule

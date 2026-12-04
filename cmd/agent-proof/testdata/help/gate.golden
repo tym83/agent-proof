@@ -3,7 +3,7 @@ Usage: agent-proof gate [flags]
 fast local checks of the working tree for the Stop hook
 
 Judges the working tree, uncommitted and untracked files included, against
-the merge base with the local report in .git/agent-proof/report.md. Exit 1
+the merge base with the local report in .agent-proof/report.md. Exit 1
 when a finding blocks: one the agent can fix, or one only the owner can clear
 that the report does not list under needsApproval. With -o json it prints
 {"status": ..., "findings": [...]} for the hook.

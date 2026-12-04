@@ -2,7 +2,8 @@
 # Stop hook: checks a DONE claim before the agent stops.
 #
 # It runs `agent-proof gate -o json`. The CLI reads the report status from
-# .git/agent-proof/report.md; unless it is DONE the hook lets the agent stop.
+# .agent-proof/report.md; unless it is DONE the hook lets the agent stop. The
+# hook keeps its block counter in .git/agent-proof, out of the agent's reach.
 # Findings that only the owner can clear do not block when the report lists
 # them under needsApproval; every other finding blocks with the attempt
 # number and the way out. After three blocks for the same findings the hook

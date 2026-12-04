@@ -64,7 +64,7 @@ if [[ -n "$bin" ]]; then
     # shellcheck disable=SC2016 # $PATH must stay literal: it expands when Claude Code sources the file
     printf 'export PATH="%s:$PATH"\n' "$link_dir" >> "$CLAUDE_ENV_FILE"
   fi
-  context="agent-proof $version is active in this worktree. Keep the acceptance report in .git/agent-proof/report.md and publish it with \`agent-proof report push\`; start a new task with \`agent-proof task start <brief>\`. When the report status is DONE, the Stop hook runs \`agent-proof gate\`. CI decides whether the pull request can be merged."
+  context="agent-proof $version is active in this worktree. Keep the acceptance report in .agent-proof/report.md (edit it with Write and Edit) and publish it with \`agent-proof report push\`; start a new task with \`agent-proof task start <brief>\`. When the report status is DONE, the Stop hook runs \`agent-proof gate\`. CI decides whether the pull request can be merged."
 fi
 
 msg=""

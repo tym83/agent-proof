@@ -3,8 +3,9 @@ Acceptance report. Paste everything from the begin marker to the end marker
 into the pull request body. The block between the markers is YAML; CI parses
 it and validates it against schemas/acceptance-report.v1.json, then compares
 it with what CI measured (evidence.json). Never commit this report; locally
-keep it in .git/agent-proof/report.md, which git never tracks;
-`agent-proof report push` copies it into the pull request body.
+keep it in .agent-proof/report.md, which `agent-proof task start` adds to
+.git/info/exclude; `agent-proof report push` copies it into the pull request
+body.
 
 Rules: AP-REPORT-001, AP-REPORT-002, AP-REPORT-003, AP-API-001, A-03, A-04
 (principles/08-acceptance.md).

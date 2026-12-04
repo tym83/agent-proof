@@ -23,7 +23,7 @@ func Local(ctx context.Context, repo *diff.Repo) (report.Local, error) {
 	if err != nil {
 		return report.Local{}, err
 	}
-	return report.NewLocal(gitDir), nil
+	return report.NewLocal(gitDir, repo.Dir()), nil
 }
 
 func localAt(ctx context.Context, dir string) (report.Local, error) {
@@ -34,8 +34,8 @@ func localAt(ctx context.Context, dir string) (report.Local, error) {
 	return Local(ctx, repo)
 }
 
-// StartTask writes a fresh WIP report from a brief and resets the Stop
-// hook's block counter.
+// StartTask writes a fresh WIP report from a brief, keeps the local state out
+// of git through .git/info/exclude and resets the Stop hook's block counter.
 func StartTask(ctx context.Context, dir, briefPath string) (string, error) {
 	data, err := os.ReadFile(briefPath)
 	if err != nil {
@@ -45,8 +45,19 @@ func StartTask(ctx context.Context, dir, briefPath string) (string, error) {
 	if err != nil {
 		return "", &UsageError{Msg: err.Error()}
 	}
-	local, err := localAt(ctx, dir)
+	repo, err := diff.Open(ctx, dir)
 	if err != nil {
+		return "", err
+	}
+	local, err := Local(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+	exclude, err := repo.GitPath(ctx, "info/exclude")
+	if err != nil {
+		return "", err
+	}
+	if err := report.Exclude(exclude); err != nil {
 		return "", err
 	}
 	if err := local.Start(brief); err != nil {
@@ -114,6 +125,11 @@ func ProtectedPaths(ctx context.Context, dir string, paths []string) ([]Protecte
 		rel, err := repoRelative(repo.Dir(), cwd, p)
 		if err != nil {
 			return nil, &UsageError{Msg: err.Error()}
+		}
+		if rel == report.ReportFile {
+			// The agent's own report: under .agent-proof/, but never
+			// committed and written by the agent by design.
+			continue
 		}
 		if _, ok := pol.GateFile(rel); ok {
 			out = append(out, Protected{Rule: "AP-GATE-001", Kind: "gate", Path: rel})

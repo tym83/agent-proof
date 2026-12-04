@@ -3,6 +3,7 @@ package report_test
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -134,7 +135,7 @@ R2. WHEN retries are exhausted THE controller SHALL set Ready=False.
 
 func TestLocalStartResetsBlocks(t *testing.T) {
 	t.Parallel()
-	local := report.NewLocal(t.TempDir())
+	local := report.NewLocal(t.TempDir(), t.TempDir())
 	if err := os.MkdirAll(local.Dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -151,5 +152,52 @@ func TestLocalStartResetsBlocks(t *testing.T) {
 	text, ok, err := local.ReadReport()
 	if err != nil || !ok || !strings.Contains(text, report.Begin) {
 		t.Errorf("report not written: ok=%v err=%v", ok, err)
+	}
+}
+
+func TestLocalReadsLegacyReport(t *testing.T) {
+	t.Parallel()
+	local := report.NewLocal(t.TempDir(), t.TempDir())
+	if err := os.MkdirAll(local.Dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(local.Dir+"/report.md", []byte("legacy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if text, ok, err := local.ReadReport(); err != nil || !ok || text != "legacy" {
+		t.Fatalf("legacy report: %q, %v, %v", text, ok, err)
+	}
+	if err := local.WriteReport("new"); err != nil {
+		t.Fatal(err)
+	}
+	if text, _, _ := local.ReadReport(); text != "new" {
+		t.Errorf("the report in the work tree must win over the legacy one, got %q", text)
+	}
+	if want := filepath.Join(local.Root, ".agent-proof", "report.md"); local.ReportPath() != want {
+		t.Errorf("ReportPath = %s, want %s", local.ReportPath(), want)
+	}
+}
+
+func TestExclude(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "info", "exclude")
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("*.log"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := report.Exclude(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "*.log\n# agent-proof: the local acceptance report and the CLI copy\n/.agent-proof/report.md\n/.agent-proof/bin/\n"
+	if string(data) != want {
+		t.Errorf("exclude file:\n%s\nwant:\n%s", data, want)
 	}
 }

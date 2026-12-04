@@ -1,6 +1,6 @@
 // Package report reads, validates and writes the acceptance report: the YAML
 // block between the report markers in a pull request body, its local copy in
-// .git/agent-proof/report.md, and the state the Stop hook keeps next to it.
+// .agent-proof/report.md, and the state the Stop hook keeps in .git/agent-proof.
 package report
 
 import (

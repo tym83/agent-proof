@@ -77,7 +77,7 @@ func testFlags(fs *flag.FlagSet, o *options) {
 }
 
 func reportFlags(fs *flag.FlagSet, o *options) {
-	fs.StringVar(&o.reportFile, "report", "", "read the acceptance report from this `file`; default: the pull request body with --pr, else .git/agent-proof/report.md")
+	fs.StringVar(&o.reportFile, "report", "", "read the acceptance report from this `file`; default: the pull request body with --pr, else .agent-proof/report.md")
 	fs.IntVar(&o.pr, "pr", 0, "pull request `number`; reads its body and reviews through the GitHub API")
 	fs.StringVar(&o.repo, "repo", "", "`owner/name` of the repository; default: $GITHUB_REPOSITORY")
 	fs.StringVar(&o.apiURL, "api-url", "", "GitHub API `URL`; default: $GITHUB_API_URL or https://api.github.com")
@@ -118,7 +118,7 @@ the job summary puts the report's claims next to what CI measured.`,
 		{
 			name: "gate", summary: "fast local checks of the working tree for the Stop hook",
 			long: `Judges the working tree, uncommitted and untracked files included, against
-the merge base with the local report in .git/agent-proof/report.md. Exit 1
+the merge base with the local report in .agent-proof/report.md. Exit 1
 when a finding blocks: one the agent can fix, or one only the owner can clear
 that the report does not list under needsApproval. With -o json it prints
 {"status": ..., "findings": [...]} for the hook.`,
@@ -144,7 +144,7 @@ that the report does not list under needsApproval. With -o json it prints
 			fs.StringVar(&o.testJSON, "test-json", "", "`file` with the go test -json output of the head, to compare test totals")
 		}),
 		{
-			name: "report push", summary: "publish .git/agent-proof/report.md to the pull request body",
+			name: "report push", summary: "publish .agent-proof/report.md to the pull request body",
 			long: `Validates the local report and replaces the report block in the body of the
 current branch's pull request, keeping the rest of the body. Uses the gh
 command.`,
@@ -152,14 +152,15 @@ command.`,
 		},
 		{
 			name: "report set-status", args: "<status>", summary: "set the status of the local report",
-			long:  `Rewrites the status line of .git/agent-proof/report.md. The Stop hook uses it to set UNRESOLVED.`,
+			long:  `Rewrites the status line of .agent-proof/report.md. The Stop hook uses it to set UNRESOLVED.`,
 			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runSetStatus,
 		},
 		{
 			name: "task start", args: "<brief>", summary: "reset the report and the block counter for a new task",
-			long: `Writes a WIP report built from the brief (task ID and title from the
-"# Brief <ID>: <outcome>" heading, criteria from "R<n>." lines) and deletes the
-Stop hook's block counter.`,
+			long: `Writes a WIP report to .agent-proof/report.md built from the brief (task ID
+and title from the "# Brief <ID>: <outcome>" heading, criteria from "R<n>."
+lines), adds the report and .agent-proof/bin/ to .git/info/exclude and
+deletes the Stop hook's block counter.`,
 			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runTaskStart,
 		},
 		{name: "explain", args: "<rule>", summary: "print the rationale, check and fix of a rule", run: runExplain},

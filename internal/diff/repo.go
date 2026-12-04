@@ -75,10 +75,21 @@ func (r *Repo) GitDir(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// GitPath returns the absolute path of a file in the git directory, such as
+// info/exclude, resolved the way git resolves it for this worktree.
+func (r *Repo) GitPath(ctx context.Context, name string) (string, error) {
+	out, err := r.git(ctx, nil, "rev-parse", "--path-format=absolute", "--git-path", name)
+	if err != nil {
+		return "", fmt.Errorf("find %s in the git directory: %w", name, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 // Snapshot writes the working tree, including untracked files that are not
-// ignored, to a tree object and returns its name. It uses a temporary index,
-// so the real index and the working tree are left untouched.
-func (r *Repo) Snapshot(ctx context.Context) (string, error) {
+// ignored, to a tree object and returns its name. Paths matching the exclude
+// pathspecs are left out even when git does not ignore them. It uses a
+// temporary index, so the real index and the working tree are left untouched.
+func (r *Repo) Snapshot(ctx context.Context, exclude ...string) (string, error) {
 	tmp, err := os.MkdirTemp("", "agent-proof-index-")
 	if err != nil {
 		return "", fmt.Errorf("snapshot working tree: %w", err)
@@ -100,6 +111,14 @@ func (r *Repo) Snapshot(ctx context.Context) (string, error) {
 	env := []string{"GIT_INDEX_FILE=" + index}
 	if _, err := r.git(ctx, env, "add", "--all", "--", "."); err != nil {
 		return "", fmt.Errorf("snapshot working tree: %w", err)
+	}
+	// Removing the paths from the temporary index after the add, instead of
+	// excluding them in the add, works whether git ignores them or not.
+	if len(exclude) > 0 {
+		args := append([]string{"rm", "--cached", "-r", "-q", "--ignore-unmatch", "--"}, exclude...)
+		if _, err := r.git(ctx, env, args...); err != nil {
+			return "", fmt.Errorf("snapshot working tree: %w", err)
+		}
 	}
 	tree, err := r.git(ctx, env, "write-tree")
 	if err != nil {

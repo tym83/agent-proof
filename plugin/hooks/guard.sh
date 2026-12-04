@@ -6,7 +6,7 @@
 # tool call. A deny is printed as hookSpecificOutput.permissionDecision.
 #
 # It denies: Edit and Write on gate files (asked of the CLI) and on the trust
-# file, plugin data and Claude settings; Bash commands that skip hooks, force
+# file, plugin data, the CLI copy in .agent-proof/bin and Claude settings; Bash commands that skip hooks, force
 # push, approve or merge, touch gh auth or the keychain, update golden files,
 # or write gate and golden files through common forms. Editing existing test
 # files is allowed: CI judges what changed. Local hooks are early feedback,
@@ -53,6 +53,8 @@ local_protected() { # path -> prints the reason when protected
       echo "agent-proof settings in ~/.config/agent-proof are edited only by the owner" ;;
     "${CLAUDE_PLUGIN_DATA:-/nonexistent}"/*|*/.claude/plugins/*)
       echo "plugin files and the verified CLI are installed only by the plugin" ;;
+    .agent-proof/bin|.agent-proof/bin/*|*/.agent-proof/bin|*/.agent-proof/bin/*)
+      echo "the copy of the agent-proof CLI in .agent-proof/bin is installed only by the SessionStart hook" ;;
     */.claude/settings.json|*/.claude/settings.local.json|.claude/settings*.json|*/.claude/settings*.json)
       echo "Claude Code settings control the hooks and are changed only by the owner" ;;
     *) return 1 ;;
@@ -250,6 +252,12 @@ for seg in "${segments[@]}"; do
   esac
 done
 
+for t in "${targets[@]}"; do
+  if reason=$(local_protected "$t"); then
+    deny AP-GUARD-005 "$t: $reason."
+  fi
+done
+
 if [[ "${#targets[@]}" -gt 0 ]]; then
   if ! hits=$(classify "${targets[@]}"); then
     first=$(head -n1 <<<"$hits")
@@ -260,11 +268,5 @@ if [[ "${#targets[@]}" -gt 0 ]]; then
     deny "$rule" "this command writes $path, a gate file. Gate changes need the owner's approval in CI: list the change you need under needsApproval in the report, set status QUESTION and stop."
   fi
 fi
-
-for t in "${targets[@]}"; do
-  if reason=$(local_protected "$t"); then
-    deny AP-GUARD-005 "$t: $reason."
-  fi
-done
 
 exit 0

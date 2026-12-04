@@ -20,6 +20,6 @@ Flags:
   --repo owner/name
         owner/name of the repository; default: $GITHUB_REPOSITORY
   --report file
-        read the acceptance report from this file; default: the pull request body with --pr, else .git/agent-proof/report.md
+        read the acceptance report from this file; default: the pull request body with --pr, else .agent-proof/report.md
   --test-json file
         file with the go test -json output of the head, to compare test totals
