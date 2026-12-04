@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Fake claude for the art-director run.sh test. It records its arguments and
+# prompt in the call directory and answers with a verdict built from the
+# images: on "hierarchy" the image whose bytes say SUBJECT wins (so both
+# orders agree), on "composition" image A always wins (a position bias the
+# aggregation must turn into a tie), every other axis is a tie. It reports
+# one finding with a box and one without on the subject.
+# STUB_MODE=garbage answers with text that is not a verdict in run 2.
+set -euo pipefail
+prompt=''
+all="$*"
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -p) prompt=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s\n' "$all" > stub-args.txt
+printf '%s\n' "$prompt" > stub-prompt.txt
+if [[ "${STUB_MODE:-}" = garbage ]] && [[ $PWD == */run-2/* ]]; then
+  jq -n '{type: "result", result: "I cannot judge these images."}'
+  exit 0
+fi
+if grep -q SUBJECT a.png; then subj=A; else subj=B; fi
+verdict=$(jq -n --arg s "$subj" '{
+  axes: ([
+    {axis: "hierarchy", winner: $s, scoreA: 3, scoreB: 3, reason: "The subject has one clear headline.", regions: []},
+    {axis: "composition", winner: "A", scoreA: 4, scoreB: 3, reason: "A looks balanced.", regions: []}
+  ] + (["typography", "colour", "imagery", "craftsmanship", "fit", "currency"] | map({axis: ., winner: "tie", scoreA: 3, scoreB: 3, reason: "Even.", regions: []}))),
+  findings: [
+    {image: $s, axis: "craftsmanship", box: [100, 200, 300, 100], text: "Card titles start at different edges."},
+    {image: $s, axis: "colour", text: "The palette feels off."}
+  ],
+  eraMarkers: [{image: $s, marker: "long-shadow flat icons", period: "2013–2015", box: [500, 500, 100, 100]}]
+}')
+jq -n --arg v "$verdict" '{type: "result", result: ("Verdict:\n```json\n" + $v + "\n```\n")}'

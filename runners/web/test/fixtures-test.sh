@@ -78,11 +78,6 @@ result="$out/ignore/web-result.json"
 ignored=$(jq '[.results[].ignored[]] | length' "$result")
 [[ "$ignored" -ge 3 ]] || fail "ignore: want the accepted items under ignored, got $ignored"
 
-# has <result> <jq filter over results> <text>: some message under the filter contains text.
-has() {
-  jq -e --arg w "$3" "[.results[] | $2 | select(contains(\$w))] | length > 0" "$1" > /dev/null
-}
-
 rc=$(run visual-defects)
 result="$out/visual-defects/web-result.json"
 [[ "$rc" -eq 1 ]] || fail "visual-defects: kit exited $rc, want 1"
@@ -99,7 +94,7 @@ done
 for want in 'overlaps text "From 49 EUR"' 'is cut off by main > div.cell' 'truncated with an ellipsis' \
   'horizontal scroll; widest: main > div.row > div (at 720–880 px)' '"Explore the platform" in main > button.narrow wraps' \
   'is covered by div.cookie' 'target of link "#details"' 'cumulative layout shift' 'stretched by 50%'; do
-  has "$result" '.problems[]' "$want" || fail "visual-defects: no problem mentions '$want'"
+  jq -e --arg w "$want" '[.results[] | .problems[] | select(contains($w))] | length > 0' "$result" > /dev/null || fail "visual-defects: no problem mentions '$want'"
 done
 
 rc=$(run visual-ignore)
@@ -107,7 +102,7 @@ result="$out/visual-ignore/web-result.json"
 [[ "$rc" -eq 1 ]] || fail "visual-ignore: kit exited $rc, want 1 (the other defects still fail)"
 status=$(jq -r '.results[] | select(.rule == "V-05") | .status' "$result")
 [[ "$status" = pass ]] || fail "visual-ignore: V-05 is '$status', want pass"
-has "$result" 'select(.rule == "V-05") | .ignored[].item' 'Explore the platform' || fail "visual-ignore: the wrap is not under ignored"
+jq -e --arg w 'Explore the platform' '[.results[] | select(.rule == "V-05") | .ignored[].item | select(contains($w))] | length > 0' "$result" > /dev/null || fail "visual-ignore: the wrap is not under ignored"
 
 rc=$(run visual-conventions)
 result="$out/visual-conventions/web-result.json"
@@ -119,16 +114,16 @@ done
 for want in 'near-miss, likely a defect' 'horizontal gaps 16, 26' 'font weights' 'leaves "today" alone' \
   'near-duplicate colours' 'covers' 'outline icons' 'share the largest size' 'media use 4 proportions' \
   'is not in the first screen' 'has no style block'; do
-  has "$result" '.signals[].message' "$want" || fail "visual-conventions: no signal mentions '$want'"
+  jq -e --arg w "$want" '[.results[] | .signals[].message | select(contains($w))] | length > 0' "$result" > /dev/null || fail "visual-conventions: no signal mentions '$want'"
 done
 
 rc=$(run visual-declared)
 result="$out/visual-declared/web-result.json"
 [[ "$rc" -eq 0 ]] || fail "visual-declared: kit exited $rc, want 0"
-has "$result" 'select(.rule == "V-10") | .declared[].reason' 'two pixels on purpose' || fail "visual-declared: the .near edges are not declared"
-has "$result" 'select(.rule == "V-12") | .declared[].message' 'p.wide' || fail "visual-declared: the wide paragraph is not declared"
-has "$result" '.signals[].message' 'near-miss' && fail "visual-declared: a declared near-miss is still a signal"
-has "$result" '.signals[].message' '(p.wide)' && fail "visual-declared: a declared measure is still a signal"
+jq -e --arg w 'two pixels on purpose' '[.results[] | select(.rule == "V-10") | .declared[].reason | select(contains($w))] | length > 0' "$result" > /dev/null || fail "visual-declared: the .near edges are not declared"
+jq -e --arg w 'p.wide' '[.results[] | select(.rule == "V-12") | .declared[].message | select(contains($w))] | length > 0' "$result" > /dev/null || fail "visual-declared: the wide paragraph is not declared"
+jq -e --arg w 'near-miss' '[.results[] | .signals[].message | select(contains($w))] | length > 0' "$result" > /dev/null && fail "visual-declared: a declared near-miss is still a signal"
+jq -e --arg w '(p.wide)' '[.results[] | .signals[].message | select(contains($w))] | length > 0' "$result" > /dev/null && fail "visual-declared: a declared measure is still a signal"
 jq -e '[.signals[].message | select(contains(".no-such-element"))] | length == 1' "$result" > /dev/null ||
   fail "visual-declared: the stale deviation is not reported"
 jq -e '[.deviations[] | select(.selector == ".near" and .matched > 0)] | length == 1' "$result" > /dev/null ||
@@ -137,8 +132,9 @@ jq -e '[.deviations[] | select(.selector == ".near" and .matched > 0)] | length 
 rc=$(run visual-clean)
 result="$out/visual-clean/web-result.json"
 [[ "$rc" -eq 0 ]] || fail "visual-clean: kit exited $rc, want 0"
+summary=$(jq -c .summary "$result")
 jq -e '.summary.failed == 0 and .summary.signals == 0' "$result" > /dev/null ||
-  fail "visual-clean: want no failure and no signal, got $(jq -c .summary "$result")"
+  fail "visual-clean: want no failure and no signal, got $summary"
 
 rc=$(run visual-refused)
 [[ "$rc" -ne 0 ]] || fail "visual-refused: kit exited 0, want a configuration error"
