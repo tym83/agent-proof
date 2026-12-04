@@ -1,7 +1,8 @@
 # Release of agent-proof on a version tag.
 #
 # Builds the CLI for linux and darwin on amd64 and arm64 with the version
-# stamped in, writes an SBOM per binary, packs configs/ and styles/ into one
+# stamped in, writes an SBOM per binary, packs configs/, styles/ and runners/
+# (the site kit and the persona runner) into one
 # archive, attests build provenance for every asset (SLSA, keyless through
 # GitHub's OIDC token) and publishes them on the release. Consumers verify the
 # assets with:
@@ -95,7 +96,7 @@ jobs:
           for bin in dist/agent-proof_"${version}"_*; do
             "$SYFT" scan "file:$bin" -o "spdx-json=$bin.spdx.json"
           done
-          tar -czf "dist/agent-proof-configs_${version}.tar.gz" configs styles
+          tar --exclude=node_modules -czf "dist/agent-proof-configs_${version}.tar.gz" configs styles runners
           (cd dist && sha256sum -- * > checksums.txt)
           cat dist/checksums.txt
 

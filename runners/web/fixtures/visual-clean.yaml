@@ -1,0 +1,13 @@
+# The visual clean fixture: every test passes and no convention test records
+# a signal, so the checks do not report a well-built page.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /visual-clean.html
+themes: [light]
+style:
+  spacing: {scale: [0, 4, 8, 16, 24, 32, 48]}
+  type: {scale: [16, 20, 36]}
+  colors: ["#1a1a1a", "#ffffff", "#0b57d0"]
+  accent: "#0b57d0"

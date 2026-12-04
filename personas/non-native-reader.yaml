@@ -1,0 +1,16 @@
+# Reads English slowly and translates unfamiliar words; idioms and jargon stop her.
+apiVersion: agent-proof.dev/v1
+kind: Persona
+id: non-native-reader
+name: Lucía, junior system administrator at a university
+jobStory: When my manager asks me to evaluate a learning platform for new hires, I want to understand what each course covers, so I can recommend one without guessing.
+priorTools: [Windows Server, VMware vSphere client, Google Translate]
+skills: {domain: 3, web: 3, terminal: 2}
+device: {type: laptop, viewport: 1280x800, zoom: 1.25, input: mouse}
+readingStyle: reads-everything
+accessibility: []
+attentionBudget: {steps: 20, minutes: 15}
+irritationThreshold: 3
+language: {primary: es, english: basic}
+neverDoes:
+  - guesses the meaning of an unexplained abbreviation

@@ -1,0 +1,20 @@
+# The conventions fixture with declared deviations: the items they cover move
+# from signals to declared, and a deviation that matches nothing is reported.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /visual-conventions.html
+themes: [light]
+checks: {axe: false, layout: false, console: false, placeholders: false, layoutDefects: false}
+style:
+  deviations:
+    - selector: .near
+      rule: V-10
+      reason: The fixture indents this section by two pixels on purpose.
+    - selector: .wide
+      rule: V-12
+      reason: The fixture sets this paragraph across the full width on purpose.
+    - selector: .no-such-element
+      rule: V-09
+      reason: A stale deviation the reporter must name.

@@ -1,0 +1,18 @@
+# A buyer who decides between meetings on a phone and needs price, scope and trust signals.
+apiVersion: agent-proof.dev/v1
+kind: Persona
+id: cto-on-phone
+name: Sarah, CTO of a 40-person software company
+jobStory: When I look for training for my operations team, I want to see who is behind the product, what it costs and what my team gets, so I can forward it to my team lead with a yes or no.
+priorTools: [LinkedIn, Notion, AWS console]
+skills: {domain: 4, web: 4, terminal: 3}
+device: {type: phone, viewport: 390x844, network: slow-4g, input: touch}
+readingStyle: scans
+accessibility: []
+attentionBudget: {steps: 10, minutes: 5}
+irritationThreshold: 2
+language: {primary: en, english: native}
+neverDoes:
+  - fills in a contact form to learn the price
+  - zooms in to read small text
+context: Reads in a taxi between meetings.

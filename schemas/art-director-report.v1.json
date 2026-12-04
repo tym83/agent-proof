@@ -1,0 +1,143 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tym83/agent-proof/schemas/art-director-report.v1.json",
+  "title": "agent-proof art-director report, version 1",
+  "description": "art-director-report.json written by runners/art-director/aggregate.mjs (principle 9, V-22): pairwise verdicts of a page against reference products per axis, with both orders, repeated runs and the findings that reproduced. Advisory: it never fails a check.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "advisory",
+    "subject",
+    "runs",
+    "models",
+    "references",
+    "summary",
+    "comparisons",
+    "findings",
+    "eraMarkers",
+    "dropped",
+    "missing"
+  ],
+  "properties": {
+    "apiVersion": {"const": "agent-proof.dev/v1"},
+    "kind": {"const": "ArtDirectorReport"},
+    "advisory": {"const": true},
+    "subject": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "image", "width", "siteType"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "image": {"type": "string", "minLength": 1},
+        "width": {"type": "integer", "minimum": 200},
+        "siteType": {"type": "string", "pattern": "^[a-z-]+$"}
+      }
+    },
+    "runs": {"description": "Runs per order and model.", "type": "integer", "minimum": 1},
+    "models": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    "references": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "product", "url", "chosen"],
+        "properties": {
+          "id": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+          "product": {"type": "string", "minLength": 1},
+          "url": {"type": "string", "pattern": "^https?://"},
+          "chosen": {"type": "string"},
+          "captured": {"description": "When the reference screenshot was taken (captured.json of capture.mjs).", "type": "string"}
+        }
+      }
+    },
+    "summary": {
+      "description": "Per reference and axis: the verdict all models agree on, or models-disagree.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reference", "axis", "verdict"],
+        "properties": {
+          "reference": {"type": "string"},
+          "axis": {"$ref": "#/$defs/axis"},
+          "verdict": {"enum": ["subject", "reference", "tie", "split", "models-disagree"]}
+        }
+      }
+    },
+    "comparisons": {
+      "description": "Per reference, model and axis: the verdict of each run (a tie where the two orders disagreed) and the majority.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reference", "model", "axis", "verdict", "agreement", "perRun", "reasons"],
+        "properties": {
+          "reference": {"type": "string"},
+          "model": {"type": "string"},
+          "axis": {"$ref": "#/$defs/axis"},
+          "verdict": {"enum": ["subject", "reference", "tie", "split"]},
+          "agreement": {"type": "number", "minimum": 0, "maximum": 1},
+          "perRun": {"type": "array", "items": {"enum": ["subject", "reference", "tie", "missing"]}},
+          "reasons": {"type": "array", "items": {"type": "string"}, "maxItems": 3}
+        }
+      }
+    },
+    "findings": {
+      "description": "Findings about the subject that carry a box and reproduced in at least two thirds of the runs of a model.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reference", "model", "axis", "box", "text", "runs"],
+        "properties": {
+          "reference": {"type": "string"},
+          "model": {"type": "string"},
+          "axis": {"type": "string"},
+          "box": {
+            "description": "[x, y, width, height] in thousandths of the image's width and height.",
+            "type": "array",
+            "items": {"type": "number", "minimum": 0, "maximum": 1000},
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "text": {"type": "string", "minLength": 1},
+          "runs": {"type": "integer", "minimum": 1}
+        }
+      }
+    },
+    "eraMarkers": {
+      "description": "Traits of past periods seen on the subject; taste, never a gate.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["model", "marker", "period", "box", "runs", "taste"],
+        "properties": {
+          "model": {"type": "string"},
+          "marker": {"type": "string", "minLength": 1},
+          "period": {"type": "string"},
+          "box": {
+            "description": "[x, y, width, height] in thousandths of the image's width and height.",
+            "type": "array",
+            "items": {"type": "number", "minimum": 0, "maximum": 1000},
+            "minItems": 4,
+            "maxItems": 4
+          },
+          "runs": {"type": "integer", "minimum": 1},
+          "taste": {"const": true}
+        }
+      }
+    },
+    "dropped": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["noBox", "belowThreshold"],
+      "properties": {"noBox": {"type": "integer", "minimum": 0}, "belowThreshold": {"type": "integer", "minimum": 0}}
+    },
+    "missing": {"description": "Call directories without a verdict.", "type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {"axis": {"enum": ["hierarchy", "composition", "typography", "colour", "imagery", "craftsmanship", "fit", "currency"]}}
+}

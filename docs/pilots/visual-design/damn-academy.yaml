@@ -1,0 +1,11 @@
+# Visual design pilot on https://damn.academy (read-only): home, courses, a
+# prerendered lesson page. The site keeps the theme in localStorage.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: https://damn.academy
+routes: [/, /#/courses, /learn/devops-basics/]
+themes:
+  - name: light
+    colorScheme: light
+    localStorage: {dt.theme: light}
+checks: {axe: false, console: false, placeholders: false}
