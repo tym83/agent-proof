@@ -13,6 +13,9 @@
 set -o pipefail
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# The plugin version the hooks install; tests must not pin a release number.
+plugin_version=$(jq -r .version "$here/../../plugin/.claude-plugin/plugin.json")
+export AP_TEST_VERSION="$plugin_version"
 repo_root=$(cd "$here/../.." && pwd)
 hooks="$repo_root/plugin/hooks"
 cases="$here/cases"
@@ -46,7 +49,7 @@ sandbox() {
   else
     printf '%s https://github.com/example/other.git\n' "$REPO" > "$HOME/.config/agent-proof/trusted"
   fi
-  local target="$CLAUDE_PLUGIN_DATA/bin/agent-proof-0.1.0"
+  local target="$CLAUDE_PLUGIN_DATA/bin/agent-proof-${plugin_version}"
   case "$bin" in
     verified|tampered)
       cp "$here/stub/agent-proof" "$target"
@@ -245,7 +248,7 @@ if selected "$name"; then
   run_hook session-start.sh session-start
   context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
   message=$(field .systemMessage)
-  if [[ "$RC" -eq 0 ]] && [[ "$context" == *"agent-proof 0.1.0 is active"* ]] && [[ -z "$message" ]] &&
+  if [[ "$RC" -eq 0 ]] && [[ "$context" == *"agent-proof ${plugin_version} is active"* ]] && [[ -z "$message" ]] &&
      grep -q "$CLAUDE_PLUGIN_DATA/path" "$CLAUDE_ENV_FILE" && [[ -L "$CLAUDE_PLUGIN_DATA/path/agent-proof" ]]; then ok "$name"; else not_ok "$name" "expected context, PATH export and symlink"; fi
   cleanup
 fi
@@ -255,8 +258,8 @@ if selected "$name"; then
   sandbox trusted missing
   run_hook session-start.sh session-start
   message=$(jq -r '.systemMessage // empty' <<<"$OUT")
-  if [[ "$RC" -eq 0 ]] && [[ "$message" == *"could not install a verified CLI v0.1.0"* ]] && grep -q '^gh release download' "$STUB_LOG" &&
-     [[ ! -e "$CLAUDE_PLUGIN_DATA/bin/agent-proof-0.1.0" ]]; then ok "$name"; else not_ok "$name" "expected an install failure message"; fi
+  if [[ "$RC" -eq 0 ]] && [[ "$message" == *"could not install a verified CLI v${plugin_version}"* ]] && grep -q '^gh release download' "$STUB_LOG" &&
+     [[ ! -e "$CLAUDE_PLUGIN_DATA/bin/agent-proof-${plugin_version}" ]]; then ok "$name"; else not_ok "$name" "expected an install failure message"; fi
   cleanup
 fi
 

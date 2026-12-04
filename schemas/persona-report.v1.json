@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tym83/agent-proof/schemas/persona-report.v1.json",
+  "title": "agent-proof persona walkthrough report, version 1",
+  "description": "What one persona did in one run towards one goal (principle U-15). `agent-proof persona check` validates it, recomputes the verdict from the steps and groups findings across runs (U-16). Paths are relative to the directory of the report.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "persona", "runId", "url", "site", "engine", "goal", "successCheck", "steps", "irritationCount", "verdict", "stopReason", "findings", "notChecked"],
+  "properties": {
+    "apiVersion": {"const": "agent-proof.dev/v1"},
+    "kind": {"const": "PersonaReport"},
+    "persona": {
+      "description": "The persona and the limits of this run, copied from its brief.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "irritationThreshold", "attentionBudgetSteps"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{1,40}$"},
+        "irritationThreshold": {"type": "integer", "minimum": 1},
+        "attentionBudgetSteps": {"type": "integer", "minimum": 1}
+      }
+    },
+    "runId": {"description": "Unique per run, for example <persona>-<goal>-<n>-<timestamp>.", "type": "string", "pattern": "^[A-Za-z0-9._-]{3,120}$"},
+    "url": {"description": "Start URL.", "type": "string", "pattern": "^https?://"},
+    "site": {
+      "description": "What was tested: the commit of the site or its published version.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "headSha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "version": {"type": "string", "minLength": 1}
+      }
+    },
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool"],
+      "properties": {
+        "tool": {"enum": ["playwright-mcp", "claude-in-chrome"]},
+        "model": {"type": "string"}
+      }
+    },
+    "startedAt": {"type": "string", "format": "date-time"},
+    "finishedAt": {"type": "string", "format": "date-time"},
+    "goal": {"description": "The goal in the persona's words, with no hints about the interface.", "type": "string", "minLength": 10},
+    "successCheck": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "kind", "expected", "result"],
+      "properties": {
+        "description": {"type": "string", "minLength": 5},
+        "kind": {"description": "url: the page address matches; text: the text is visible; element: an element with this role and name exists; script: a command the runner executes.", "enum": ["url", "text", "element", "script"]},
+        "expected": {"type": "string", "minLength": 1},
+        "result": {"enum": ["pass", "fail", "not-run"]},
+        "observed": {"description": "What the check saw.", "type": "string"},
+        "metAtStep": {"description": "The step after which the check first passed.", "type": "integer", "minimum": 1}
+      },
+      "allOf": [
+        {"if": {"properties": {"result": {"const": "pass"}}}, "then": {"required": ["metAtStep", "observed"]}}
+      ]
+    },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/step"}
+    },
+    "irritationCount": {"description": "Steps with confused: true.", "type": "integer", "minimum": 0},
+    "verdict": {
+      "description": "succeeded: the success check passed before the persona gave up. gave_up: the irritation threshold or the attention budget was reached first. blocked: the run stopped for another reason (a login wall, a crash, a form that would need real data).",
+      "enum": ["succeeded", "gave_up", "blocked"]
+    },
+    "stopReason": {"type": "string", "minLength": 3},
+    "findings": {"type": "array", "items": {"$ref": "#/$defs/finding"}},
+    "notChecked": {
+      "description": "What this run did not look at, so the reader does not assume it did.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"type": "string", "minLength": 3}
+    }
+  },
+  "$defs": {
+    "path": {"description": "Relative path inside the report directory.", "type": "string", "pattern": "^[A-Za-z0-9_][A-Za-z0-9._/-]*$", "not": {"pattern": "\\.\\."}},
+    "step": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["n", "action", "observation", "screenshot", "confused"],
+      "properties": {
+        "n": {"type": "integer", "minimum": 1},
+        "action": {"description": "What the persona did, such as \"click link 'Courses'\".", "type": "string", "minLength": 3},
+        "url": {"type": "string"},
+        "observation": {"description": "What the persona saw after the action.", "type": "string", "minLength": 3},
+        "screenshot": {"$ref": "#/$defs/path"},
+        "confused": {"type": "boolean"},
+        "confusionReason": {"type": "string", "minLength": 5}
+      },
+      "if": {"properties": {"confused": {"const": true}}},
+      "then": {"required": ["confusionReason"]}
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "severity", "category", "url", "target", "description", "expected", "evidence"],
+      "properties": {
+        "title": {"type": "string", "minLength": 5},
+        "severity": {"description": "blocker: the persona cannot reach the goal; major: reaches it only with effort; minor: friction.", "enum": ["blocker", "major", "minor"]},
+        "category": {"enum": ["navigation", "wording", "layout", "accessibility", "error", "performance", "content", "trust"]},
+        "url": {"description": "Page of the problem; the path is part of the grouping key.", "type": "string", "pattern": "^https?://"},
+        "target": {
+          "description": "The element, as role and accessible name from the accessibility snapshot (\"link 'Start'\"), or \"page\". Part of the grouping key, so use the snapshot's words.",
+          "type": "string",
+          "minLength": 3
+        },
+        "description": {"type": "string", "minLength": 10},
+        "expected": {"type": "string", "minLength": 5},
+        "heuristic": {"description": "Nielsen heuristic or WCAG success criterion.", "type": "string"},
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": {
+              "kind": {"description": "screenshot: a file of this run; step: a step number of this report; check: a failed test of the site check (web-result.json) by rule and route.", "enum": ["screenshot", "step", "check"]},
+              "path": {"$ref": "#/$defs/path"},
+              "step": {"type": "integer", "minimum": 1},
+              "rule": {"type": "string", "pattern": "^U-[0-9]{2}$"},
+              "route": {"type": "string", "pattern": "^/"}
+            },
+            "allOf": [
+              {"if": {"properties": {"kind": {"const": "screenshot"}}}, "then": {"required": ["path"]}},
+              {"if": {"properties": {"kind": {"const": "step"}}}, "then": {"required": ["step"]}},
+              {"if": {"properties": {"kind": {"const": "check"}}}, "then": {"required": ["rule", "route"]}}
+            ]
+          }
+        },
+        "reproduction": {"description": "Steps a person or a Playwright test can follow.", "type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

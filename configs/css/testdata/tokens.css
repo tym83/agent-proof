@@ -1,0 +1,8 @@
+/* The tokens file: the one place where raw values are written. */
+:root {
+  --color-text-muted: #3a3f47;
+  --space-3: 12px;
+  --space-4: 16px;
+  --font-size-sm: 14px;
+  --z-sticky: 20;
+}

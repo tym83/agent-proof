@@ -300,6 +300,9 @@ func TestReadTestRun(t *testing.T) {
 			t.Errorf("Outcome(%s) = %q, want %q", test, got, want)
 		}
 	}
+	if !run.ExecutedAnywhere("TestPanics") || run.ExecutedAnywhere("TestMissing") || run.ExecutedAnywhere("Pass") {
+		t.Errorf("ExecutedAnywhere matches only whole test names that ran")
+	}
 	if !run.Executed("m/a", "TestPanics") || run.Executed("m/a", "TestMissing") {
 		t.Error("Executed is wrong for a started test or a missing one")
 	}

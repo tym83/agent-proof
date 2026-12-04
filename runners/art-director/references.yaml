@@ -1,0 +1,80 @@
+# Reference products for the art-director judgement (principle 9, V-22).
+# Only metadata is kept here. Screenshots are taken by
+#   node runners/web/src/capture.mjs --references runners/art-director/references.yaml --out <dir>
+# and are not committed: the sites' terms do not say that their pages may be
+# redistributed. Freeze a set for a project by keeping the captured
+# directory with its captured.json next to the project's style spec.
+#
+# Pick references a reader of the site type would recognise as well made.
+# The owner's own sites are test subjects, never references.
+apiVersion: agent-proof.dev/v1
+kind: ArtDirectorReferences
+references:
+  - id: linear-home
+    product: Linear
+    url: https://linear.app/
+    siteTypes: [devtool, company]
+    chosen: 2026-12-04
+    why: >-
+      A widely cited developer-tool landing page; its team documented the
+      redesign (theme generated in LCH from three variables). Dense, aligned,
+      one accent; a strong example of a dark product page.
+  - id: vercel-home
+    product: Vercel
+    url: https://vercel.com/
+    siteTypes: [devtool, open-source]
+    chosen: 2026-12-04
+    why: >-
+      Developer platform with its own published design system (Geist); small
+      type scale, neutral greys, light page, clear primary action.
+  - id: stripe-home
+    product: Stripe
+    url: https://stripe.com/
+    siteTypes: [company, devtool]
+    chosen: 2026-12-04
+    why: >-
+      Long-standing reference for product marketing with a consistent grid
+      and gradients used as brand; its colour-system article is a source of
+      principle 9.
+  - id: oxide-home
+    product: Oxide Computer Company
+    url: https://oxide.computer/
+    siteTypes: [company, open-source]
+    chosen: 2026-12-04
+    why: >-
+      Infrastructure company selling an on-premises cloud computer to the same
+      buyers as a cloud platform; a typographic, restrained page that breaks
+      marketing conventions on purpose.
+  - id: tailwind-home
+    product: Tailwind CSS
+    url: https://tailwindcss.com/
+    siteTypes: [open-source, devtool]
+    chosen: 2026-12-04
+    why: >-
+      Open-source project landing page that leads to documentation; known for
+      its craft (built by the authors of Refactoring UI).
+  - id: govuk-home
+    product: GOV.UK
+    url: https://www.gov.uk/
+    siteTypes: [docs, education]
+    chosen: 2026-12-04
+    why: >-
+      Research-backed public service design: few type sizes, two-thirds
+      measure, one primary action per section. The reference for plain,
+      task-first pages.
+  - id: exercism-home
+    product: Exercism
+    url: https://exercism.org/
+    siteTypes: [education]
+    chosen: 2026-12-04
+    why: >-
+      Free programming-practice platform with tracks and mentoring; the
+      closest well-known product to a DevOps training site.
+  - id: khan-academy-home
+    product: Khan Academy
+    url: https://www.khanacademy.org/
+    siteTypes: [education]
+    chosen: 2026-12-04
+    why: >-
+      Large non-profit learning platform; a reference for course navigation
+      and a calm, friendly visual style for learners.

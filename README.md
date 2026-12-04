@@ -7,9 +7,12 @@ The framework grew out of two months of daily work with Claude Code and Codex on
 ## What is in the repository
 
 - `cmd/agent-proof`: the CLI that evaluates the rules, writes `evidence.json`, annotations and the job summary, and works as a fast local gate for the Stop hook.
-- `.github/workflows/`: reusable workflows. `acceptance.yml` gives the verdict, `go.yml` lints and tests Go and runs the base revision of new tests, `security.yml` runs zizmor, gitleaks, govulncheck and osv-scanner, and `prose.yml` runs Vale on English documents.
+- `.github/workflows/`: reusable workflows. `acceptance.yml` gives the verdict, `go.yml` lints and tests Go and runs the base revision of new tests, `security.yml` runs zizmor, gitleaks, govulncheck and osv-scanner, `prose.yml` runs Vale on English documents, and `ts-site.yml` runs the site check in the Playwright container.
 - `plugin/`: a Claude Code plugin. It adds a PreToolUse guard against edits to gate files and bypass commands, a Stop hook that checks a `DONE` claim before the agent stops, skills for the acceptance report, design docs and role review, and eight reviewer agents.
-- `principles/`: eight principles (design, code, user experience, tests, live-cluster scenarios, security, load and benchmarks, acceptance) with 124 rules, in English and Russian.
+- `runners/web/`: the site check, a Playwright kit that checks every route of a website for accessibility, phone layout, console errors, unfinished content and visual design: layout defects fail the check, design conventions are reported as signals.
+- `runners/art-director/`: the advisory art-director judgement, which compares screenshots of a page with recognised products of its kind, axis by axis, in both orders and several runs.
+- `runners/persona/` and `personas/`: persona walkthroughs, in which an agent uses a site as one person would, and six example persona briefs.
+- `principles/`: nine principles (design, code, user experience, tests, live-cluster scenarios, security, load and benchmarks, acceptance, visual design) with 148 rules, in English and Russian.
 - `rules.yaml`: the registry that links every rule to its check, its status and the incident that motivated it.
 - `templates/` and `schemas/`: the brief, the acceptance report, the design doc, the ADR and the threat model, plus JSON Schemas for the report, the evidence, the findings and the policy.
 - `configs/` and `styles/`: linter configs for Go, TypeScript, Python, shell, YAML, Helm and GitHub Actions, and the AgentProof Vale style for English prose.
@@ -29,8 +32,8 @@ The plugin gives the same feedback earlier, on the agent's own machine, so that 
 Install the CLI from a release and check its provenance:
 
 ```bash
-gh release download v0.1.0 --repo tym83/agent-proof --pattern 'agent-proof_0.1.0_darwin_arm64'
-gh attestation verify agent-proof_0.1.0_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.1.1 --repo tym83/agent-proof --pattern 'agent-proof_0.1.1_darwin_arm64'
+gh attestation verify agent-proof_0.1.1_darwin_arm64 --repo tym83/agent-proof
 ```
 
 In the repository you want to protect, run `agent-proof init`. It writes `.agent-proof.yaml`, a caller workflow and CODEOWNERS lines for the gate files, and prints the repository ruleset to apply. That ruleset makes `agent-proof / verdict` a required check, requires code-owner review for gate files and dismisses stale approvals. Until the ruleset exists, every verdict reports `AP-REPO-001`.
@@ -44,6 +47,12 @@ claude plugin install agent-proof@agent-proof
 
 At the start of each task, run `agent-proof task start <brief.md>`; it resets the local report. Before opening the pull request, run `agent-proof report push` to put the report into its body. To see why a rule fired and how to fix it, run `agent-proof explain <rule-id>`.
 
+## Site checks and persona walkthroughs
+
+The site check ([runners/web](runners/web/README.md)) opens every route listed in `agent-proof-web.yaml` in Chromium. For each route it runs axe with the WCAG 2.2 AA tags in light and dark theme. It also fails on sideways scrolling at 390, 360 and 1280 px, on console errors and failed requests, and on placeholder images and text. Screenshots at every width go into the report. It works for Vite, TypeScript and Hugo sites and for preview deployments. In CI the reusable `ts-site.yml` workflow runs it in the Playwright container and uploads an HTML report, JUnit XML and `web-result.json`.
+
+Persona walkthroughs ([runners/persona](runners/persona/README.md)) find what such checks miss: a page that does not say where to start, a term a newcomer does not know, a control a screen reader cannot name. An agent receives one persona brief and one goal and drives an isolated browser through Playwright MCP, taking a screenshot at each step. It counts the confusing moments against the persona's irritation threshold and returns a report. `agent-proof persona check` then recomputes each verdict from the steps and rejects reports that disagree with them. A finding counts only when three runs of the same persona show it, or when a failed test of the site check backs it. Each confirmed finding becomes a Playwright test.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -55,7 +64,7 @@ At the start of each task, run `agent-proof task start <brief.md>`; it resets th
 
 ## Status
 
-Version 0.1 covers Go repositories, GitHub Actions and English prose, with warnings only for TypeScript tests. The scenario runner for live clusters, dependency checks and checks for TypeScript sites and Helm charts are planned for 0.2. Persona walkthroughs in a real browser and evals of the rules are planned for 0.3.
+Version 0.1 covers Go repositories, GitHub Actions and English prose, with warnings only for TypeScript tests. The site check and persona walkthroughs are in the main branch and ship with the next release. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for 0.2, and evals of the rules for 0.3.
 
 ## License
 

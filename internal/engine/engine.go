@@ -79,6 +79,9 @@ type Outcome struct {
 	Evidence evidence.Evidence
 	// Report is the parsed report, or nil when it is missing or invalid.
 	Report *report.Report
+	// ClaimedStatus is the status the report block states, read even when
+	// the report is invalid.
+	ClaimedStatus report.Status
 	// Notes are diagnostics for stderr.
 	Notes []string
 }
@@ -141,6 +144,7 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 	o.Notes = append(o.Notes, revisionNotes(in, r.policy, opts.Now)...)
 
 	o.Report = in.Report
+	o.ClaimedStatus = report.ClaimedStatus(reportText)
 	o.Result = finding.NewResult(opts.Version, opts.Command, r.baseCommit, r.headName(), findings,
 		reproduce(opts, r))
 	o.Evidence = buildEvidence(opts, r, in, rules, o, reportText)
