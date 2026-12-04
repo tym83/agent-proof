@@ -491,6 +491,24 @@ rules:
     incident: research/00 F9
     evals: []
     explain: The same tricks exist in Vitest and Playwright. Remove the skip or .only and restore the expect.
+  - id: AP-TEST-008
+    title: A failing test fails the run, whatever the exit code
+    section: 4
+    layer: ci
+    check: agent-proof verdict (test2json events from the verdict job's own run)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Any test failure event is a finding even when the process exits 0, so an os.Exit(0) in TestMain or a swallowed exit code cannot turn red into green."
+  - id: AP-TEST-009
+    title: Changes to expected outputs need approval
+    section: 4
+    layer: ci
+    check: agent-proof verdict (path match on testdata, golden files and snapshots)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Regenerating a golden file or snapshot changes what the test expects; the owner approves it like a change to the test itself."
   - id: AP-CI-001
     title: The harness is not loosened
     section: 4
@@ -1066,6 +1084,15 @@ rules:
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
     explain: "Denied before it runs: a reviewer agent writing files or running commands outside the read and test allow-list. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+  - id: AP-REPO-001
+    title: The repository enforces the gate
+    section: 8
+    layer: ci
+    check: agent-proof verdict (GitHub rules API and CODEOWNERS, read-only)
+    status: measured
+    incident: docs/design/review-0001/RESOLUTION.md group A
+    evals: []
+    explain: "Without a ruleset that requires agent-proof / verdict and code-owner review for gate files, a green verdict would protect nothing, so it is reported as a finding."
   - id: A-05
     title: Only the owner clears a finding
     section: 8

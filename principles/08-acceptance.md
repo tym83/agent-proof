@@ -104,6 +104,12 @@ A reviewer agent may run only commands from the read and test allow-list and may
 
 Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
 
+### AP-REPO-001 The repository enforces the gate
+
+The base branch has a ruleset that requires the `agent-proof / verdict` check, code-owner review for gate files, dismissal of stale approvals and no force pushes, and CODEOWNERS lists the gate files. `agent-proof init` prints this setup. Without it a green verdict protects nothing, so its absence is a finding.
+
+Enforced by: `agent-proof verdict` (GitHub rules API and CODEOWNERS, read-only).
+
 ### A-05 Only the owner clears a finding
 
 Agents work under a GitHub App identity that cannot approve. A finding clears only through a pull request review from an account listed in `approvers`. The agent may merge its own pull request only when the verdict is green without approvals, and never with `--admin` or through the API.

@@ -46,6 +46,18 @@ Enforced by: the `go` workflow (base run) and `agent-proof verdict`.
 
 Enforced by: `agent-proof tamper` (warning in v0.1); `@vitest/eslint-plugin` `no-disabled-tests`, `no-focused-tests`, Playwright `forbidOnly` (`configs/typescript`).
 
+### AP-TEST-008 A failing test fails the run, whatever the exit code
+
+The verdict job runs the tests itself and reads the `test2json` events. A test failure event is a finding even when the process exits 0, so `os.Exit(0)` in `TestMain` or a swallowed exit code cannot turn a red run green.
+
+Enforced by: `agent-proof verdict` (events from the verdict job's own run).
+
+### AP-TEST-009 Changes to expected outputs need approval
+
+Changing files under `testdata/`, `*.golden` files or snapshot directories changes what the tests expect. Such a change is a finding that the owner approves, like a change to the test itself (see T-05).
+
+Enforced by: `agent-proof verdict` (path match).
+
 ### AP-CI-001 The harness is not loosened
 
 `continue-on-error: true`, `|| true` in a test step, `--no-verify`, `os.Exit` in `TestMain` other than `os.Exit(m.Run())`, and an unpinned action are findings.
