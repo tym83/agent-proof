@@ -1,0 +1,581 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	agentproof "github.com/tym83/agent-proof"
+	"github.com/tym83/agent-proof/internal/adopt"
+	"github.com/tym83/agent-proof/internal/approval"
+	"github.com/tym83/agent-proof/internal/check"
+	"github.com/tym83/agent-proof/internal/engine"
+	"github.com/tym83/agent-proof/internal/evidence"
+	"github.com/tym83/agent-proof/internal/finding"
+	"github.com/tym83/agent-proof/internal/policy"
+	"github.com/tym83/agent-proof/internal/report"
+	"github.com/tym83/agent-proof/internal/rules"
+)
+
+// options holds every flag; each command registers the ones it takes.
+type options struct {
+	dir, output                        string
+	base, head                         string
+	testJSON, baseTestJSON, coverage   string
+	reportFile, evidence, repo, apiURL string
+	pr                                 int
+	fix, check, force                  bool
+	rev, codeowner, ref                string
+	approvers                          approverList
+}
+
+type approverList []int64
+
+func (a *approverList) String() string {
+	parts := make([]string, len(*a))
+	for i, v := range *a {
+		parts[i] = strconv.FormatInt(v, 10)
+	}
+	return strings.Join(parts, ",")
+}
+
+func (a *approverList) Set(s string) error {
+	for p := range strings.SplitSeq(s, ",") {
+		v, err := strconv.ParseInt(strings.TrimSpace(p), 10, 64)
+		if err != nil || v < 1 {
+			return fmt.Errorf("approver %q is not a numeric GitHub user ID", p)
+		}
+		*a = append(*a, v)
+	}
+	return nil
+}
+
+func dirFlag(fs *flag.FlagSet, o *options) {
+	fs.StringVar(&o.dir, "C", ".", "run in this `directory` of the repository")
+}
+
+func outputFlag(fs *flag.FlagSet, o *options) {
+	fs.StringVar(&o.output, "o", "text", "output `format`: text, json or github")
+}
+
+func rangeFlags(fs *flag.FlagSet, o *options) {
+	dirFlag(fs, o)
+	outputFlag(fs, o)
+	fs.StringVar(&o.base, "base", "", "base `revision`; default: the merge base with the remote default branch")
+	fs.StringVar(&o.head, "head", "", "head `revision`; default: HEAD")
+}
+
+func testFlags(fs *flag.FlagSet, o *options) {
+	fs.StringVar(&o.testJSON, "test-json", "", "`file` with the go test -json output of the head, produced by the verdict job")
+	fs.StringVar(&o.baseTestJSON, "base-test-json", "", "`file` with the go test -json output of the new tests run against the base code")
+	fs.BoolVar(&o.fix, "fix", false, "treat the change as a bug fix, so new tests must fail on the base code (AP-TEST-006)")
+}
+
+func reportFlags(fs *flag.FlagSet, o *options) {
+	fs.StringVar(&o.reportFile, "report", "", "read the acceptance report from this `file`; default: the pull request body with --pr, else .git/agent-proof/report.md")
+	fs.IntVar(&o.pr, "pr", 0, "pull request `number`; reads its body and reviews through the GitHub API")
+	fs.StringVar(&o.repo, "repo", "", "`owner/name` of the repository; default: $GITHUB_REPOSITORY")
+	fs.StringVar(&o.apiURL, "api-url", "", "GitHub API `URL`; default: $GITHUB_API_URL or https://api.github.com")
+}
+
+func commands() []command {
+	return []command{
+		{
+			name: "init", summary: "write the policy, the caller workflow and CODEOWNERS lines; print the ruleset",
+			long: `Detects the languages of the repository and writes .agent-proof.yaml,
+.github/workflows/agent-proof.yml and CODEOWNERS entries for the gate files.
+Existing policy and workflow files are kept unless --force is given. The
+branch ruleset that makes the gate binding is printed with the gh command
+that applies it; init never changes repository settings itself.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				fs.Var(&o.approvers, "approver", "numeric GitHub user `ID` allowed to approve findings; repeat or separate with commas")
+				fs.StringVar(&o.codeowner, "codeowner", "", "`@login` or @org/team that owns the gate files in CODEOWNERS")
+				fs.StringVar(&o.ref, "ref", "", "agent-proof commit `SHA` the caller workflow pins; default: the commit of this binary")
+				fs.BoolVar(&o.force, "force", false, "overwrite an existing policy and workflow")
+			}, run: runInit,
+		},
+		{
+			name: "verdict", summary: "run every CI check; write evidence.json, annotations and the job summary",
+			long: `Judges base..head with the policy of the base commit. With --pr it reads the
+pull request body (the acceptance report) and the reviews through the GitHub
+API, using the token in GH_TOKEN or GITHUB_TOKEN, and approver reviews on the
+head commit clear the finding IDs they list. With $GITHUB_STEP_SUMMARY set,
+the job summary puts the report's claims next to what CI measured.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				rangeFlags(fs, o)
+				testFlags(fs, o)
+				fs.StringVar(&o.coverage, "coverage", "", "go test -coverprofile `file` of the head run, for diff coverage in the evidence")
+				reportFlags(fs, o)
+				fs.StringVar(&o.evidence, "evidence", "", "write evidence.json to this `file`")
+			}, run: runVerdict,
+		},
+		{
+			name: "gate", summary: "fast local checks of the working tree for the Stop hook",
+			long: `Judges the working tree, uncommitted and untracked files included, against
+the merge base with the local report in .git/agent-proof/report.md. Exit 1
+when a finding blocks: one the agent can fix, or one only the owner can clear
+that the report does not list under needsApproval. With -o json it prints
+{"status": ..., "findings": [...]} for the hook.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				outputFlag(fs, o)
+				fs.StringVar(&o.base, "base", "", "base `revision`; default: the merge base with the remote default branch")
+			}, run: runGate,
+		},
+		familyCommand(check.FamilyProtect, "gate files, policy, CI harness and suppressions (AP-GATE, AP-CI, AP-SUPP)", func(fs *flag.FlagSet, o *options) {
+			fs.BoolVar(&o.check, "check", false, "instead of a range, check the given paths and print <rule>\\t<kind>\\t<path> for each gate or golden file")
+		}),
+		familyCommand("tests", "removed, weakened, skipped, hollow and failing tests (AP-TEST, AP-PROD)", func(fs *flag.FlagSet, o *options) {
+			testFlags(fs, o)
+		}),
+		familyCommand("stubs", "placeholders in added code (AP-STUB-001)", nil),
+		familyCommand("api", "removed exported symbols, flags, chart values and CRD fields (AP-API-001)", func(fs *flag.FlagSet, o *options) {
+			reportFlags(fs, o)
+		}),
+		familyCommand("size", "changed lines over the limit (AP-SIZE-001)", nil),
+		familyCommand("report", "validate the acceptance report against the schema and the evidence (AP-REPORT)", func(fs *flag.FlagSet, o *options) {
+			reportFlags(fs, o)
+			fs.StringVar(&o.testJSON, "test-json", "", "`file` with the go test -json output of the head, to compare test totals")
+		}),
+		{
+			name: "report push", summary: "publish .git/agent-proof/report.md to the pull request body",
+			long: `Validates the local report and replaces the report block in the body of the
+current branch's pull request, keeping the rest of the body. Uses the gh
+command.`,
+			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runReportPush,
+		},
+		{
+			name: "report set-status", args: "<status>", summary: "set the status of the local report",
+			long:  `Rewrites the status line of .git/agent-proof/report.md. The Stop hook uses it to set UNRESOLVED.`,
+			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runSetStatus,
+		},
+		{
+			name: "task start", args: "<brief>", summary: "reset the report and the block counter for a new task",
+			long: `Writes a WIP report built from the brief (task ID and title from the
+"# Brief <ID>: <outcome>" heading, criteria from "R<n>." lines) and deletes the
+Stop hook's block counter.`,
+			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runTaskStart,
+		},
+		{name: "explain", args: "<rule>", summary: "print the rationale, check and fix of a rule", run: runExplain},
+		{
+			name: "config", summary: "print the effective policy of a revision with the source of each value",
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				outputFlag(fs, o)
+				fs.StringVar(&o.rev, "rev", "HEAD", "`revision` to read the policy from")
+			}, run: runConfig,
+		},
+		{
+			name: cmdRules, summary: "validate the rule registry and list its rules",
+			flags: func(fs *flag.FlagSet, o *options) { outputFlag(fs, o) }, run: runRules,
+		},
+		{
+			name: "version", summary: "print the version, the commit and the rules this binary enforces",
+			flags: func(fs *flag.FlagSet, o *options) { outputFlag(fs, o) }, run: runVersion,
+		},
+	}
+}
+
+const (
+	formatJSON = "json"
+	cmdRules   = "rules"
+)
+
+func familyCommand(name, summary string, extra func(*flag.FlagSet, *options)) command {
+	return command{
+		name: name, summary: summary,
+		long: "Runs the " + name + " rules on base..head with the policy of the base commit.",
+		flags: func(fs *flag.FlagSet, o *options) {
+			rangeFlags(fs, o)
+			if extra != nil {
+				extra(fs, o)
+			}
+		},
+		run: func(ctx context.Context, e env, o *options, args []string) (int, error) {
+			if name == check.FamilyProtect && o.check {
+				return runProtectCheck(ctx, e, o, args)
+			}
+			if len(args) > 0 {
+				return 0, usagef("unexpected arguments %q", args)
+			}
+			return runFamily(ctx, e, o, name)
+		},
+	}
+}
+
+func engineOptions(e env, o *options, command string, families []string) (engine.Options, error) {
+	v, c := buildVersion()
+	opts := engine.Options{
+		Command: command, Dir: o.dir, Base: o.base, Head: o.head, Families: families,
+		TestJSON: o.testJSON, BaseTestJSON: o.baseTestJSON, Coverage: o.coverage, BugFix: o.fix,
+		ReportFile: o.reportFile, LocalReport: o.reportFile == "" && o.pr == 0,
+		Repo: o.repo, PR: o.pr, Now: time.Now(), Version: v, Commit: c,
+	}
+	if opts.Repo == "" {
+		opts.Repo = e.getenv("GITHUB_REPOSITORY")
+	}
+	token := e.getenv("GH_TOKEN")
+	if token == "" {
+		token = e.getenv("GITHUB_TOKEN")
+	}
+	if token != "" && opts.Repo != "" {
+		api := o.apiURL
+		if api == "" {
+			api = e.getenv("GITHUB_API_URL")
+		}
+		opts.GitHub = approval.NewClient(api, token)
+	}
+	if _, err := finding.ParseFormat(o.output); err != nil {
+		return engine.Options{}, usageError{msg: err.Error()}
+	}
+	return opts, nil
+}
+
+// runFamily runs the rules of one family on a revision range.
+func runFamily(ctx context.Context, e env, o *options, family string) (int, error) {
+	opts, err := engineOptions(e, o, family, []string{family})
+	if err != nil {
+		return 0, err
+	}
+	if o.pr == 0 {
+		opts.GitHub = nil
+	}
+	out, err := judge(ctx, e, opts)
+	if err != nil {
+		return 0, err
+	}
+	return printResult(e, o, out)
+}
+
+// judge runs the engine and prints its notes to standard error.
+func judge(ctx context.Context, e env, opts engine.Options) (*engine.Outcome, error) {
+	out, err := engine.Run(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range out.Notes {
+		fmt.Fprintln(e.stderr, "note: "+n)
+	}
+	for _, n := range out.Evidence.Rules.NotEvaluated {
+		fmt.Fprintf(e.stderr, "note: %s not evaluated: %s\n", n.Rule, n.Reason)
+	}
+	return out, nil
+}
+
+func printResult(e env, o *options, out *engine.Outcome) (int, error) {
+	format, _ := finding.ParseFormat(o.output)
+	if err := finding.Write(e.stdout, format, out.Result); err != nil {
+		return 0, err
+	}
+	if out.Result.Verdict == "fail" {
+		return exitFindings, nil
+	}
+	return exitClean, nil
+}
+
+func writeVerdictFiles(e env, o *options, out *engine.Outcome) error {
+	if o.evidence != "" {
+		if err := evidence.Write(o.evidence, out.Evidence); err != nil {
+			return err
+		}
+	}
+	summary := e.getenv("GITHUB_STEP_SUMMARY")
+	if summary == "" {
+		return nil
+	}
+	f, err := os.OpenFile(summary, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644) //nolint:gosec // G302,G304: the runner names the summary file
+	if err != nil {
+		return fmt.Errorf("open job summary: %w", err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(evidence.Summary(out.Evidence, out.Report)); err != nil {
+		return fmt.Errorf("write job summary: %w", err)
+	}
+	return nil
+}
+
+func runVerdict(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	opts, err := engineOptions(e, o, "verdict", nil)
+	if err != nil {
+		return 0, err
+	}
+	out, err := judge(ctx, e, opts)
+	if err != nil {
+		return 0, err
+	}
+	if err := writeVerdictFiles(e, o, out); err != nil {
+		return 0, err
+	}
+	return printResult(e, o, out)
+}
+
+var gateFamilies = check.Families
+
+func runGate(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	opts, err := engineOptions(e, o, "gate", gateFamilies)
+	if err != nil {
+		return 0, err
+	}
+	opts.Worktree, opts.LocalReport, opts.GitHub = true, true, nil
+	out, err := engine.Run(ctx, opts)
+	if err != nil {
+		return 0, err
+	}
+	view := engine.GateView(out)
+	switch o.output {
+	case "json":
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(view); err != nil {
+			return 0, fmt.Errorf("write gate result: %w", err)
+		}
+	default:
+		format, _ := finding.ParseFormat(o.output)
+		if err := finding.Write(e.stdout, format, out.Result); err != nil {
+			return 0, err
+		}
+		for _, f := range view.Findings {
+			if f.OwnerOnly && !f.ListedInReport {
+				fmt.Fprintf(e.stdout, "%s needs owner approval: list %s under needsApproval in the report.\n", f.Rule, f.ID)
+			}
+		}
+	}
+	if view.Blocking() {
+		return exitFindings, nil
+	}
+	return exitClean, nil
+}
+
+func runProtectCheck(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) == 0 {
+		return 0, usagef("--check needs at least one path")
+	}
+	found, err := engine.ProtectedPaths(ctx, o.dir, args)
+	if err != nil {
+		return 0, err
+	}
+	for _, p := range found {
+		fmt.Fprintf(e.stdout, "%s\t%s\t%s\n", p.Rule, p.Kind, p.Path)
+	}
+	if len(found) > 0 {
+		return exitFindings, nil
+	}
+	return exitClean, nil
+}
+
+func runReportPush(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	if err := engine.PushReport(ctx, o.dir, report.GHCLI{Dir: o.dir}); err != nil {
+		return 0, err
+	}
+	fmt.Fprintln(e.stdout, "Report published to the pull request body.")
+	return exitClean, nil
+}
+
+var statuses = []report.Status{report.Done, report.WIP, report.Blocked, report.Question, report.TestDispute, report.Unresolved}
+
+func runSetStatus(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) != 1 {
+		return 0, usagef("want one status")
+	}
+	st := report.Status(strings.ToUpper(args[0]))
+	valid := false
+	for _, s := range statuses {
+		valid = valid || s == st
+	}
+	if !valid {
+		return 0, usagef("unknown status %q (want DONE, WIP, BLOCKED, QUESTION, TEST_DISPUTE or UNRESOLVED)", args[0])
+	}
+	if err := engine.SetStatus(ctx, o.dir, st); err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(e.stdout, "Report status set to %s.\n", st)
+	return exitClean, nil
+}
+
+func runTaskStart(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) != 1 {
+		return 0, usagef("want the path of one brief")
+	}
+	path, err := engine.StartTask(ctx, o.dir, args[0])
+	if err != nil {
+		return 0, err
+	}
+	fmt.Fprintf(e.stdout, "Started a new task: report at %s, block counter reset.\n", path)
+	return exitClean, nil
+}
+
+func registry() (*rules.Registry, error) {
+	r, err := rules.Parse(agentproof.RulesYAML)
+	if err != nil {
+		return nil, fmt.Errorf("embedded rule registry: %w", err)
+	}
+	return r, nil
+}
+
+func runExplain(_ context.Context, e env, _ *options, args []string) (int, error) {
+	if len(args) != 1 {
+		return 0, usagef("want one rule ID, for example AP-TEST-002")
+	}
+	reg, err := registry()
+	if err != nil {
+		return 0, err
+	}
+	r, ok := reg.Find(args[0])
+	if !ok {
+		return 0, usagef("rule %q is not in the registry; 'agent-proof rules' lists them", args[0])
+	}
+	fmt.Fprint(e.stdout, rules.Explain(r))
+	return exitClean, nil
+}
+
+func runRules(_ context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	reg, err := registry()
+	if err != nil {
+		return 0, err
+	}
+	problems := reg.Validate()
+	if o.output == formatJSON {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(map[string]any{"rules": reg.Rules, "problems": problems}); err != nil {
+			return 0, fmt.Errorf("write rules: %w", err)
+		}
+	} else {
+		for _, r := range reg.Rules {
+			fmt.Fprintf(e.stdout, "%-14s %-10s %s\n", r.ID, r.Status, r.Title)
+		}
+		for _, p := range problems {
+			fmt.Fprintln(e.stdout, "problem: "+p)
+		}
+	}
+	if len(problems) > 0 {
+		return exitFindings, nil
+	}
+	return exitClean, nil
+}
+
+func runVersion(_ context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	v, c := buildVersion()
+	var ids []string
+	for _, ch := range check.All() {
+		ids = append(ids, ch.Rule)
+	}
+	if o.output == formatJSON {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(map[string]any{"version": v, "commit": c, "rules": ids}); err != nil {
+			return 0, fmt.Errorf("write version: %w", err)
+		}
+		return exitClean, nil
+	}
+	if c == "" {
+		c = "unknown"
+	}
+	fmt.Fprintf(e.stdout, "agent-proof %s (commit %s)\nrules: %s\n", v, c, strings.Join(ids, " "))
+	return exitClean, nil
+}
+
+func runConfig(ctx context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	p, err := engine.EffectivePolicy(ctx, o.dir, o.rev)
+	if err != nil {
+		return 0, err
+	}
+	src := policy.File + "@" + short(p.Source.Rev)
+	if p.Source.Builtin {
+		src = "built-in default (no " + policy.File + " at " + short(p.Source.Rev) + ")"
+	}
+	cfg := p.Config
+	type value struct {
+		Key    string `json:"key"`
+		Value  any    `json:"value"`
+		Source string `json:"source"`
+	}
+	from := func(set bool) string {
+		if set {
+			return src
+		}
+		return "built-in default"
+	}
+	values := []value{
+		{"languages", cfg.Languages, from(len(cfg.Languages) > 0)},
+		{"approvers", cfg.Approvers, from(len(cfg.Approvers) > 0)},
+		{"verify.command", cfg.Verify.Command, from(cfg.Verify.Command != "")},
+		{"gateFiles", append(append([]string{}, policy.BuiltinGateFiles...), cfg.GateFiles...), "built-in, plus " + src},
+		{"exclude", cfg.Exclude, from(len(cfg.Exclude) > 0)},
+		{"limits.prChangedLines", p.PRChangedLines(), from(cfg.Limits.PRChangedLines > 0)},
+		{"disable", cfg.Disable, from(len(cfg.Disable) > 0)},
+		{"flaky", p.Flaky, policy.FlakyFile + "@" + short(p.Source.Rev)},
+	}
+	if o.output == formatJSON {
+		enc := json.NewEncoder(e.stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(values); err != nil {
+			return 0, fmt.Errorf("write config: %w", err)
+		}
+		return exitClean, nil
+	}
+	for _, v := range values {
+		data, err := json.Marshal(v.Value)
+		if err != nil {
+			return 0, fmt.Errorf("encode %s: %w", v.Key, err)
+		}
+		fmt.Fprintf(e.stdout, "%-22s %s\n%-22s   from %s\n", v.Key, data, "", v.Source)
+	}
+	return exitClean, nil
+}
+
+func runInit(_ context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) > 0 {
+		return 0, usagef("unexpected arguments %q", args)
+	}
+	v, c := buildVersion()
+	ref := o.ref
+	if ref == "" {
+		ref = c
+	}
+	res, err := adopt.Init(adopt.Options{Dir: o.dir, Approvers: o.approvers, CodeOwner: o.codeowner, Ref: ref, Version: v, Force: o.force})
+	if err != nil {
+		return 0, usageError{msg: err.Error()}
+	}
+	fmt.Fprintf(e.stdout, "Languages: %s\n", strings.Join(res.Languages, ", "))
+	for _, w := range res.Written {
+		fmt.Fprintln(e.stdout, "wrote "+w)
+	}
+	for _, s := range res.Skipped {
+		fmt.Fprintln(e.stdout, "kept existing "+s+" (use --force to overwrite the policy and workflow)")
+	}
+	fmt.Fprintf(e.stdout, "\nApply this ruleset to make the gate binding (it requires the verdict check,\ncode-owner review with stale approvals dismissed, and blocks force pushes):\n\n")
+	fmt.Fprintf(e.stdout, "gh api -X POST repos/OWNER/REPO/rulesets --input - <<'EOF'\n%s\nEOF\n", res.Ruleset)
+	return exitClean, nil
+}
+
+func short(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}
