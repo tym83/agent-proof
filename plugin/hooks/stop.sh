@@ -63,7 +63,7 @@ case "$status" in
 esac
 
 if [[ "$status" != "DONE" ]]; then
-  invalid=$(jq -c '[.findings // [] | .[] | select(.rule == "AP-REPORT-001")]' <<<"$out")
+  invalid=$(jq -c '[.findings // [] | .[] | select(.rule == "AP-REPORT-001" and ((.message // "") | startswith("acceptance report invalid")))]' <<<"$out")
   invalid_count=$(jq 'length' <<<"$invalid")
   invalid_list=$(jq -r '.[] | "- \(.message)\(if .fix then " Fix: \(.fix)" else "" end)"' <<<"$invalid")
   if [[ "$invalid_count" -eq 0 ]]; then
