@@ -349,26 +349,26 @@ rules:
     title: No automated accessibility violations
     section: 3
     layer: ci
-    check: "@axe-core/playwright with WCAG 2.2 AA tags (ts-site workflow, v0.2)"
-    status: unmeasured
+    check: "@axe-core/playwright with WCAG 2.2 AA tags, light and dark theme (runners/web, ts-site workflow)"
+    status: measured
     incident: research/03 Synthesis S-GUI-1 and S-GUI-4
     evals: []
     explain: Automated checks catch the cheap half of accessibility defects. Fix violations per route and theme; take colours from checked tokens.
   - id: U-09
     title: Every page works on a phone
     section: 3
-    layer: review
-    check: Playwright layout spec (scrollWidth <= innerWidth at 390 and 360 px, no console errors); screenshots at 390 and 1280 px
-    status: unmeasured
+    layer: ci
+    check: "runners/web: scrollWidth <= innerWidth at 390, 360 and 1280 px with screenshots; no console errors or failed own-origin requests (ts-site workflow)"
+    status: measured
     incident: research/00 F5
     evals: []
     explain: Layouts shipped without looking break on phones. Check horizontal overflow and attach screenshots at both widths.
   - id: U-10
     title: Nothing unfinished reaches the built site
     section: 3
-    layer: review
-    check: review; built-output placeholder check (ts-site workflow, v0.2)
-    status: unmeasured
+    layer: ci
+    check: "runners/web: broken and placeholder images, lorem ipsum and coming soon text, stretched images (ts-site workflow); review"
+    status: measured
     incident: research/00 F5 (placeholder images left in place)
     evals: []
     explain: Placeholder images and stub components are visible defects. Replace them before the pull request, or report the item as unimplemented.
@@ -385,8 +385,8 @@ rules:
     title: Visual changes are intentional
     section: 3
     layer: ci
-    check: Playwright toHaveScreenshot baselines in the CI container (ts-site workflow, v0.2)
-    status: unmeasured
+    check: "runners/web: toHaveScreenshot baselines written only in the Playwright container (ts-site workflow, checks.visual)"
+    status: measured
     incident: research/03 Synthesis S-GUI-12
     evals: []
     explain: Unreviewed visual drift ships unnoticed. Update baselines in a separate commit with before and after images.
@@ -403,7 +403,7 @@ rules:
     title: A persona is a behaviour, not a demographic
     section: 3
     layer: review
-    check: review; persona brief schema planned for v0.3
+    check: schemas/persona.v1.json (validated by agent-proof persona check --personas); review
     status: unmeasured
     incident: research/00 P4
     evals: []
@@ -411,9 +411,9 @@ rules:
   - id: U-15
     title: Persona runs are goal-based and leave evidence
     section: 3
-    layer: review
-    check: persona report schema (v0.3); review
-    status: unmeasured
+    layer: ci
+    check: agent-proof persona check (schemas/persona-report.v1.json, screenshots exist, verdict recomputed from the steps)
+    status: measured
     incident: research/00 P4
     evals: []
     explain: A goal without UI hints and a scripted success check shows where real users stall. Record screenshots per step, a GIF of the main path and what was not checked.
@@ -421,7 +421,7 @@ rules:
     title: A finding counts after three reproductions and becomes a test
     section: 3
     layer: review
-    check: review; Playwright regression suite
+    check: agent-proof persona check (3 runs of one persona or a failed site check; --emit-tests writes the Playwright test); quarterly comparison with real users is review
     status: unmeasured
     incident: research/03 Synthesis S-PER-7 to S-PER-9
     evals: []

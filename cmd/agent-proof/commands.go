@@ -17,6 +17,7 @@ import (
 	"github.com/tym83/agent-proof/internal/engine"
 	"github.com/tym83/agent-proof/internal/evidence"
 	"github.com/tym83/agent-proof/internal/finding"
+	"github.com/tym83/agent-proof/internal/persona"
 	"github.com/tym83/agent-proof/internal/policy"
 	"github.com/tym83/agent-proof/internal/report"
 	"github.com/tym83/agent-proof/internal/rules"
@@ -32,6 +33,7 @@ type options struct {
 	fix, check, force                  bool
 	rev, codeowner, ref                string
 	approvers                          approverList
+	webResult, personas, emitTests     string
 }
 
 type approverList []int64
@@ -161,6 +163,27 @@ command.`,
 "# Brief <ID>: <outcome>" heading, criteria from "R<n>." lines) and deletes the
 Stop hook's block counter.`,
 			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runTaskStart,
+		},
+		{
+			name: "persona check", args: "<dir>", summary: "validate persona walkthrough reports and list the findings that count (U-15, U-16)",
+			long: `Reads every report.json under <dir>, validates it against
+schemas/persona-report.v1.json, checks that its screenshots exist, and
+recomputes the verdict from the steps: the persona gives up at the step where
+its confusing moments reach the irritation threshold or its attention budget
+runs out, and succeeded only if the success check passed by then. A report
+whose stored verdict or irritation count disagrees is rejected (U-15).
+
+Findings of valid reports are grouped per persona by page, category and
+element. A group is confirmed when it appears in at least 3 runs of the same
+persona, or when its evidence names a test that failed in the site check
+given with --web-result (U-16). Exit 1 when a report is rejected or a finding
+is confirmed.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				fs.StringVar(&o.output, "o", "text", "output `format`: text or json")
+				fs.StringVar(&o.webResult, "web-result", "", "web-result.json `file` of the site check; check evidence counts only when that test failed there")
+				fs.StringVar(&o.personas, "personas", "", "`directory` of persona briefs (<id>.yaml) whose limits the reports must match")
+				fs.StringVar(&o.emitTests, "emit-tests", "", "write a Playwright test skeleton per confirmed finding into this `directory`")
+			}, run: runPersonaCheck,
 		},
 		{name: "explain", args: "<rule>", summary: "print the rationale, check and fix of a rule", run: runExplain},
 		{
@@ -578,4 +601,38 @@ func short(sha string) string {
 		return sha[:12]
 	}
 	return sha
+}
+
+func runPersonaCheck(_ context.Context, e env, o *options, args []string) (int, error) {
+	if len(args) != 1 {
+		return 0, usagef("want one directory of persona reports")
+	}
+	if o.output != "text" && o.output != formatJSON {
+		return 0, usagef("unknown output format %q (want text or json)", o.output)
+	}
+	res, err := persona.Check(args[0], persona.Options{WebResult: o.webResult, Personas: o.personas})
+	if err != nil {
+		return 0, err
+	}
+	if o.output == formatJSON {
+		err = persona.WriteJSON(e.stdout, res)
+	} else {
+		err = persona.WriteText(e.stdout, res)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if o.emitTests != "" {
+		written, err := persona.Emit(o.emitTests, res.Groups)
+		if err != nil {
+			return 0, err
+		}
+		for _, p := range written {
+			fmt.Fprintln(e.stderr, "wrote "+p)
+		}
+	}
+	if len(res.Rejected) > 0 || len(res.Confirmed()) > 0 {
+		return exitFindings, nil
+	}
+	return exitClean, nil
 }

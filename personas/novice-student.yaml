@@ -1,0 +1,18 @@
+# A student who has never used a terminal and learns from the site itself.
+apiVersion: agent-proof.dev/v1
+kind: Persona
+id: novice-student
+name: Aigerim, second-year economics student switching to IT
+jobStory: When I decide to try a new profession, I want a first lesson I can finish tonight, so I can tell whether this field is for me.
+priorTools: [Google Docs, Telegram, YouTube tutorials]
+skills: {domain: 1, web: 3, terminal: 1}
+device: {type: laptop, viewport: 1366x768, input: mouse}
+readingStyle: reads-everything
+accessibility: []
+attentionBudget: {steps: 25, minutes: 20}
+irritationThreshold: 4
+language: {primary: ru, english: intermediate}
+neverDoes:
+  - installs software before seeing the first lesson
+  - creates an account before knowing what the product is
+context: 20, studies in Almaty, often reads on a laptop in the library.

@@ -1,0 +1,17 @@
+# A senior engineer who skims for commands and limits and leaves fast.
+apiVersion: agent-proof.dev/v1
+kind: Persona
+id: sre-skimmer
+name: Marek, senior SRE at a hosting company
+jobStory: When a colleague sends me a link to a new tool, I want to see in one minute what it does and how it runs, so I can decide whether to read further.
+priorTools: [kubectl, Helm, Terraform, Grafana, man pages]
+skills: {domain: 5, web: 4, terminal: 5, kubernetes: 5}
+device: {type: desktop, viewport: 1920x1080, input: keyboard}
+readingStyle: jumps-to-action
+accessibility: []
+attentionBudget: {steps: 8, minutes: 3}
+irritationThreshold: 2
+language: {primary: cs, english: fluent}
+neverDoes:
+  - watches a video to learn what a product does
+  - reads marketing paragraphs above the first code block
