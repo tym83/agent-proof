@@ -178,7 +178,7 @@ jobs:
     uses: tym83/agent-proof/.github/workflows/go.yml@%s # v%s
 `, ref, version)
 	}
-	fmt.Fprintf(&b, "  verdict:\n")
+	fmt.Fprintf(&b, "  verdict:\n    name: agent-proof\n")
 	if golang {
 		b.WriteString("    needs: [go]\n    if: ${{ always() }}\n")
 	}
@@ -261,7 +261,7 @@ func Ruleset() string {
 			}},
 			map[string]any{ruleType: "required_status_checks", "parameters": map[string]any{
 				"strict_required_status_checks_policy": false,
-				"required_status_checks":               []any{map[string]any{"context": "verdict / verdict"}},
+				"required_status_checks":               []any{map[string]any{"context": "agent-proof / verdict"}},
 			}},
 			map[string]any{ruleType: "non_fast_forward"},
 			map[string]any{ruleType: "deletion"},

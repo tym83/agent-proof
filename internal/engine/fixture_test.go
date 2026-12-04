@@ -135,7 +135,7 @@ func (f *fakeGitHub) BranchRules(context.Context, string, string) ([]approval.Ru
 
 // fullRuleset is the ruleset `agent-proof init` prints.
 var fullRuleset = []approval.Rule{
-	{Type: "required_status_checks", Parameters: json.RawMessage(`{"required_status_checks":[{"context":"verdict / verdict"}]}`)},
+	{Type: "required_status_checks", Parameters: json.RawMessage(`{"required_status_checks":[{"context":"agent-proof / verdict"}]}`)},
 	{Type: "pull_request", Parameters: json.RawMessage(`{"require_code_owner_review":true,"dismiss_stale_reviews_on_push":true}`)},
 	{Type: "non_fast_forward"},
 }
