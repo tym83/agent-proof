@@ -71,6 +71,11 @@ on:
 
 permissions: {}
 
+# Container jobs default to sh, which has no pipefail.
+defaults:
+  run:
+    shell: bash
+
 jobs:
   kit:
     name: site kit
