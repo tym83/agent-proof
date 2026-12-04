@@ -1,6 +1,6 @@
 {
   "name": "agent-proof",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Early feedback for AI agents: a guard that stops gate-file edits and bypass commands, a Stop check of DONE claims, acceptance and design skills, and reviewer agents. CI is the judge; these hooks save the round trip.",
   "author": {
     "name": "Timur Tukaev",

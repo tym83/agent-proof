@@ -206,7 +206,8 @@ type GateFinding struct {
 
 // GateResult is the output of `agent-proof gate`.
 type GateResult struct {
-	// Status is the local report's status, or "" without a valid report.
+	// Status is the status the local report claims, even when the report is
+	// invalid, or "" without a report.
 	Status   string        `json:"status"`
 	Findings []GateFinding `json:"findings"`
 }
@@ -227,8 +228,8 @@ func (g GateResult) Blocking() bool {
 func GateView(o *Outcome) GateResult {
 	g := GateResult{Findings: []GateFinding{}}
 	var listed []string
+	g.Status = string(o.ClaimedStatus)
 	if o.Report != nil {
-		g.Status = string(o.Report.Status)
 		listed = o.Report.ApprovalIDs()
 	}
 	for _, f := range o.Result.Findings {

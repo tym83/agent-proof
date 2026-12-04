@@ -143,6 +143,24 @@ func (r *TestRun) Executed(pkg, test string) bool {
 	return done || r.started[key]
 }
 
+// ExecutedAnywhere reports whether a test or subtest of this name ran in any
+// package. Subtests whose names come from data, such as testscript files,
+// cannot be found in the source; the run is the only record of them.
+func (r *TestRun) ExecutedAnywhere(test string) bool {
+	suffix := "\x00" + test
+	for key := range r.outcomes {
+		if strings.HasSuffix(key, suffix) {
+			return true
+		}
+	}
+	for key := range r.started {
+		if strings.HasSuffix(key, suffix) {
+			return true
+		}
+	}
+	return false
+}
+
 // Outcome returns the outcome of a test: pass, fail, skip, or "" when it did
 // not run.
 func (r *TestRun) Outcome(pkg, test string) string {

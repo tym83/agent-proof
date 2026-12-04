@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 
+	"sigs.k8s.io/yaml"
+
 	"github.com/tym83/agent-proof/internal/schema"
 )
 
@@ -177,4 +179,22 @@ func Parse(text string) (*Report, error) {
 		return nil, &InvalidError{Problems: []string{fmt.Sprintf("decode: %v", err)}}
 	}
 	return &r, nil
+}
+
+// ClaimedStatus returns the status written in the report block of text
+// without validating the rest of the block. The Stop hook needs the claim
+// even when the report is incomplete: an invalid report that says DONE must
+// still be checked, not waved through as "no status".
+func ClaimedStatus(text string) Status {
+	yamlText, err := Extract(text)
+	if err != nil {
+		return ""
+	}
+	var head struct {
+		Status Status `json:"status"`
+	}
+	if err := yaml.Unmarshal([]byte(yamlText), &head); err != nil {
+		return ""
+	}
+	return head.Status
 }
