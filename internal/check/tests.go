@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
@@ -72,6 +73,37 @@ func baseAndHeadTests(in *Input) (base, head map[string]testRef, err error) {
 	return base, head, nil
 }
 
+// testMoves maps a package directory to the directories its test files were
+// renamed into, so a test that moved with its code to another package is
+// compared with its new copy instead of reported as removed.
+func testMoves(in *Input) map[string][]string {
+	moves := map[string][]string{}
+	for _, c := range in.Changes {
+		if c.Status != diff.Renamed || !golang.IsTestFile(c.OldPath) || !golang.IsTestFile(c.Path) {
+			continue
+		}
+		from, to := path.Dir(c.OldPath), path.Dir(c.Path)
+		if from != to && !slices.Contains(moves[from], to) {
+			moves[from] = append(moves[from], to)
+		}
+	}
+	return moves
+}
+
+// headCounterpart returns the head copy of the base test b: in the same
+// directory, or in a directory its test file was renamed into.
+func headCounterpart(head map[string]testRef, moves map[string][]string, b testRef) (testRef, bool) {
+	if h, ok := head[testKey(b.Dir, b.Test.Name)]; ok {
+		return h, true
+	}
+	for _, d := range moves[b.Dir] {
+		if h, ok := head[testKey(d, b.Test.Name)]; ok {
+			return h, true
+		}
+	}
+	return testRef{}, false
+}
+
 func sortedKeys(m map[string]testRef) []string {
 	keys := make([]string, 0, len(m))
 	for k := range m {
@@ -82,18 +114,20 @@ func sortedKeys(m map[string]testRef) []string {
 }
 
 // testsRemoved is AP-TEST-001: a top-level test that exists at base and not
-// at head. A rename shows as a removal of the old name.
+// at head. A rename shows as a removal of the old name; a test whose file
+// moved to another package with the same test in it is not removed.
 func testsRemoved(in *Input) ([]finding.Finding, error) {
 	base, head, err := baseAndHeadTests(in)
 	if err != nil {
 		return nil, err
 	}
+	moves := testMoves(in)
 	var out []finding.Finding
 	for _, k := range sortedKeys(base) {
-		if _, ok := head[k]; ok {
+		b := base[k]
+		if _, ok := headCounterpart(head, moves, b); ok {
 			continue
 		}
-		b := base[k]
 		f := newFinding("AP-TEST-001", b.File.Path, 0, b.Test.Name, "func "+b.Test.Name, "test "+b.Test.Name+" removed or renamed")
 		f.Test, f.Was, f.Fix = b.Test.Name, fmt.Sprintf("func %s (%s:%d)", b.Test.Name, b.File.Path, b.Test.Line), fixTestChange
 		out = append(out, f)
@@ -110,9 +144,10 @@ func assertionsRemoved(in *Input) ([]finding.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
+	moves := testMoves(in)
 	var out []finding.Finding
 	for _, k := range sortedKeys(base) {
-		h, ok := head[k]
+		h, ok := headCounterpart(head, moves, base[k])
 		if !ok {
 			continue
 		}
