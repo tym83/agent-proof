@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Fake claude for the run.sh test. It records its arguments, writes the
+# screenshots into the Playwright MCP output directory named in --mcp-config,
+# and answers with a report built from the run ID, persona and limits in the
+# prompt. STUB_MODE=garbage answers with text that is not a report.
+set -euo pipefail
+all="$*"
+prompt='' mcp=''
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -p) prompt=$2; shift 2 ;;
+    --mcp-config) mcp=$2; shift 2 ;;
+    *) shift ;;
+  esac
+done
+dir=$(jq -r '.mcpServers.playwright.args as $a | $a[($a | index("--output-dir")) + 1]' "$mcp")
+printf '%s\n' "$all" > "$dir/stub-args.txt"
+field() { printf '%s\n' "$prompt" | sed -n "s/^$1: //p" | head -1; }
+run_id=$(field 'Run ID')
+persona=$(field 'Persona ID')
+threshold=$(field 'Irritation threshold')
+budget=$(field 'Attention budget' | cut -d' ' -f1)
+url=$(field 'Start URL')
+if [[ "${STUB_MODE:-}" = garbage ]] && [[ $run_id == *-2-* ]]; then
+  jq -n '{type: "result", result: "I could not finish the walkthrough."}'
+  exit 0
+fi
+for n in 01 02; do printf 'png' > "$dir/step-$n.png"; done
+report=$(jq -n --arg run "$run_id" --arg persona "$persona" --arg url "$url" \
+  --argjson threshold "$threshold" --argjson budget "$budget" '{
+  apiVersion: "agent-proof.dev/v1", kind: "PersonaReport",
+  persona: {id: $persona, irritationThreshold: $threshold, attentionBudgetSteps: $budget},
+  runId: $run, url: $url, site: {version: "stub"}, engine: {tool: "playwright-mcp"},
+  goal: "Find the first lesson of the course",
+  successCheck: {description: "lesson open", kind: "url", expected: "#/block/", result: "pass", observed: ($url + "#/block/1"), metAtStep: 2},
+  steps: [
+    {n: 1, action: "open the start page", observation: "A list of courses without a start button.", screenshot: "step-01.png", confused: true, confusionReason: "Nothing says where to start."},
+    {n: 2, action: "click link '"'"'Course'"'"'", observation: "The first lesson opens.", screenshot: "step-02.png", confused: false}
+  ],
+  irritationCount: 1, verdict: "succeeded", stopReason: "The success check passed.",
+  findings: [{title: "No start button on the start page", severity: "major", category: "navigation", url: $url,
+    target: "button '"'"'Start'"'"'", description: "The start page lists courses but offers no way to start.",
+    expected: "A Start button above the list.", evidence: [{kind: "screenshot", path: "step-01.png"}, {kind: "step", step: 1}]}],
+  notChecked: ["everything after the first lesson"]}')
+jq -n --arg r "$report" '{type: "result", result: ("Here is the report.\n```json\n" + $r + "\n```\n")}'
