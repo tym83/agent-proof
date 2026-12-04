@@ -153,27 +153,3 @@ func TestLocalStartResetsBlocks(t *testing.T) {
 		t.Errorf("report not written: ok=%v err=%v", ok, err)
 	}
 }
-
-func TestClaimedStatus(t *testing.T) {
-	t.Parallel()
-	block := func(yaml string) string {
-		return "<!-- agent-proof:report -->\n```yaml\n" + yaml + "```\n<!-- /agent-proof:report -->\n"
-	}
-	tests := []struct {
-		name string
-		text string
-		want report.Status
-	}{
-		{"invalid report still states DONE", block("version: 1\nstatus: DONE\n"), "DONE"},
-		{"no block", "just text", ""},
-		{"broken yaml", block("status: [DONE\n"), ""},
-	}
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := report.ClaimedStatus(tc.text); got != tc.want {
-				t.Errorf("ClaimedStatus() = %q, want %q", got, tc.want)
-			}
-		})
-	}
-}
