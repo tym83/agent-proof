@@ -1074,7 +1074,7 @@ rules:
     status: measured
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
-    explain: "Denied before it runs: writes to ~/.config/agent-proof/trusted, Claude Code settings, hooks or plugin files. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
+    explain: "Denied before it runs: writes to ~/.config/agent-proof/ (the trust file and the dev-bin override), to the CLI that override names, Claude Code settings, hooks or plugin files. The guard is early feedback; CI and the GitHub App permissions are the enforcement."
   - id: AP-GUARD-006
     title: Reviewer agents only read
     section: 8

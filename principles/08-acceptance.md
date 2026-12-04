@@ -94,7 +94,7 @@ Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
 
 ### AP-GUARD-005 Agents do not edit their own trust settings
 
-Writes to `~/.config/agent-proof/trusted`, Claude Code settings and the plugin's own files are denied.
+Writes to `~/.config/agent-proof/` (the trust file and the `dev-bin` override), to the CLI that override names, to Claude Code settings and to the plugin's own files are denied.
 
 Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
 

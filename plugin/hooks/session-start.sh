@@ -3,7 +3,10 @@
 # the plugin's version is installed in ${CLAUDE_PLUGIN_DATA} and verified with
 # `gh attestation verify` (same identity as CI), puts it on the Bash PATH and
 # warns when Claude Code is too old for the fail-closed guard. In an
-# untrusted worktree it prints one line saying the hooks are off.
+# untrusted worktree it prints one line saying the hooks are off. With a dev
+# binary named in AGENT_PROOF_DEV_BIN or ~/.config/agent-proof/dev-bin
+# (evals, local builds) it uses that binary instead, skips the download and
+# says so.
 #
 # It never blocks the session; a failure is reported to the user, and the
 # guard then blocks edits until a verified CLI is installed.
@@ -36,7 +39,14 @@ if command -v claude >/dev/null 2>&1; then
 fi
 
 version=$(ap_plugin_version)
-if ! bin=$(ap_verified_bin); then
+if ap_dev_bin; then
+  if bin=$(ap_verified_bin); then
+    messages+=("a dev binary is named (AGENT_PROOF_DEV_BIN or ~/.config/agent-proof/dev-bin): the hooks use the unverified CLI $bin instead of the release v$version.")
+  else
+    bin=""
+    messages+=("the dev binary $AP_DEV_BIN (AGENT_PROOF_DEV_BIN or ~/.config/agent-proof/dev-bin) is not an absolute path to an executable file. The guard blocks edits until it is fixed or removed.")
+  fi
+elif ! bin=$(ap_verified_bin); then
   if err=$(ap_install 2>&1 >/dev/null); then
     bin=$(ap_verified_bin)
   else

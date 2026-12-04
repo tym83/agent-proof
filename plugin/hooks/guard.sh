@@ -42,9 +42,15 @@ bin=$(ap_verified_bin) || {
 # the repository policy the CLI reads.
 local_protected() { # path -> prints the reason when protected
   local p=$1
+  if ap_dev_bin && [[ "$p" = "$AP_DEV_BIN" ]]; then
+    echo "the dev binary of agent-proof is replaced only by the owner"
+    return 0
+  fi
   case "$p" in
     "$AP_TRUST_FILE"|*/.config/agent-proof/trusted)
       echo "the trust file is edited only by the owner" ;;
+    "$AP_DEV_BIN_FILE"|*/.config/agent-proof/*)
+      echo "agent-proof settings in ~/.config/agent-proof are edited only by the owner" ;;
     "${CLAUDE_PLUGIN_DATA:-/nonexistent}"/*|*/.claude/plugins/*)
       echo "plugin files and the verified CLI are installed only by the plugin" ;;
     */.claude/settings.json|*/.claude/settings.local.json|.claude/settings*.json|*/.claude/settings*.json)
@@ -172,8 +178,8 @@ if has '(^|[[:space:];|&(])gh[[:space:]]+auth([[:space:]]|$)' ||
 fi
 
 # Trust file, plugin data and settings.
-if has '\.config/agent-proof/trusted' || has 'disableAllHooks' || has 'allowManagedHooksOnly'; then
-  deny AP-GUARD-005 "the trust file and hook settings are changed only by the owner. Ask the owner if hooks should be off for this worktree."
+if has '\.config/agent-proof/' || has 'disableAllHooks' || has 'allowManagedHooksOnly'; then
+  deny AP-GUARD-005 "the trust file, agent-proof settings in ~/.config/agent-proof and hook settings are changed only by the owner. Ask the owner if hooks should be off for this worktree."
 fi
 
 # Golden file and snapshot updates.
