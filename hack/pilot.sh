@@ -96,6 +96,7 @@ judge_pr() { # number title base head merge
     --slurpfile ev "$work/evidence.json" '{
       pr: $pr, title: $title, base: .base, head: .head, exit: $exit, verdict: .verdict,
       counts: .counts, note: $note,
+      tests: ($ev[0].tests // null | if . then {passed, failed, skipped} else null end),
       notEvaluated: $ev[0].rules.notEvaluated,
       notes: ($ev[0].notes // []),
       findings: [.findings[] | {id, rule, file, line, message}]
