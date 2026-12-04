@@ -19,7 +19,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: true,
   retries: 0,
-  workers: process.env.CI ? 1 : 2,
+  // One worker keeps screenshots and timings stable on small CI runners;
+  // AGENT_PROOF_WEB_WORKERS raises it on a bigger machine.
+  workers: Number(process.env.AGENT_PROOF_WEB_WORKERS ?? '1'),
   timeout: 90_000,
   reporter: [
     ['list'],

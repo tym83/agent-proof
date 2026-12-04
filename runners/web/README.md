@@ -78,7 +78,7 @@ npx playwright install --with-deps chromium
 AGENT_PROOF_WEB_CONFIG=/path/to/agent-proof-web.yaml AGENT_PROOF_WEB_OUT=/tmp/site npx playwright test
 ```
 
-The command exits 0 when every test passed and 1 otherwise.
+The tests run in one worker, which keeps timings and screenshots stable on small CI runners. On a bigger machine set `AGENT_PROOF_WEB_WORKERS` to run more at once. The command exits 0 when every test passed and 1 otherwise.
 
 ## Output
 

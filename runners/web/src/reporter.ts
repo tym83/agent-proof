@@ -29,7 +29,7 @@ interface Entry extends Meta {
   evidence: { kind: string; path: string }[];
 }
 
-// eslint-disable-next-line no-control-regex
+// eslint-disable-next-line no-control-regex -- matching the ESC byte of ANSI colour codes is the point
 const ANSI = /\u001b\[[0-9;]*m/g;
 
 function kindOf(contentType: string, name: string): string {
