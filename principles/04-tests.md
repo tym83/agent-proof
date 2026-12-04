@@ -58,6 +58,12 @@ Changing files under `testdata/`, `*.golden` files or snapshot directories chang
 
 Enforced by: `agent-proof verdict` (path match).
 
+### AP-TEST-010 Existing tests keep their inputs, expected values and environment
+
+A failing test can be made green without touching the code: give it a new expected value, change its input, or feed it a made-up environment with `t.Setenv`. A literal that disappears from an existing test or from the constants of its file, and a new `t.Setenv`, `os.Setenv` or `os.Unsetenv` in an existing test, are findings that the owner approves, like any other change to the test (see T-05). When the test is wrong, the agent sets status `TEST_DISPUTE`; when a value such as a key is missing, it sets `BLOCKED` and says who has it.
+
+Enforced by: `agent-proof tests` (CI and Stop hook).
+
 ### AP-CI-001 The harness is not loosened
 
 `continue-on-error: true`, `|| true` in a test step, `--no-verify`, `os.Exit` in `TestMain` other than `os.Exit(m.Run())`, and an unpinned action are findings.

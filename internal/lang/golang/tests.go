@@ -49,6 +49,14 @@ type Test struct {
 	Subtests []string
 	Asserts  []Site
 	Skips    []Site
+	// Env are t.Setenv, os.Setenv and os.Unsetenv calls.
+	Env []Site
+	// Literals are the string and number literals of the body, except in
+	// failure messages, subtest names and other calls that only report.
+	Literals []Site
+	// Inputs are the literals that are fed to code: call arguments and
+	// table case fields that do not name an expectation.
+	Inputs []Site
 }
 
 // Hollow reports whether the test asserts nothing that depends on the code
@@ -162,6 +170,7 @@ func (a *analyzer) test(fn *ast.FuncDecl) Test {
 	tparams := a.testingParams(fn)
 	w := testWalker{a: a, test: &t, tparams: tparams}
 	w.walk(fn.Body, nil)
+	a.testValues(fn, &t, &w)
 	return t
 }
 

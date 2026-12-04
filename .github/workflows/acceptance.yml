@@ -2,8 +2,9 @@
 #
 # It runs `agent-proof verdict` on a pull request with the policy read from
 # the base commit, using a released CLI whose build provenance is verified
-# before it runs. The caller grants `contents: read` and `pull-requests: read`
-# (the CLI reads the PR body and reviews); no secrets are passed.
+# before it runs. The caller grants `contents: read`, `pull-requests: read`
+# (the CLI reads the PR body and reviews) and `actions: read` (it checks the
+# CI job that a DONE report names); no secrets are passed.
 #
 # Caller (see docs/design/0001-agent-proof.md):
 #
@@ -20,7 +21,7 @@
 #     verdict:
 #       needs: [go]
 #       if: ${{ always() }}   # a skipped required check counts as passed
-#       permissions: {contents: read, pull-requests: read}
+#       permissions: {contents: read, pull-requests: read, actions: read}
 #       uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.1.0
 #       with:
 #         go-tests: agent-proof-go-tests
@@ -57,6 +58,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the CLI reads the PR body (report) and reviews (approvals)
+      actions: read # the CLI checks the CI job that a DONE report names
     steps:
       - name: Check the triggering event
         env:

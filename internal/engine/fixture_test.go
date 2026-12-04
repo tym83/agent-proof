@@ -99,7 +99,7 @@ func reportDoc(head string, edit func(map[string]any)) string {
 		"removed":       []any{},
 		"unimplemented": []any{},
 		"disputes":      []any{},
-		"ci":            map[string]any{"run": "https://github.com/o/r/actions/runs/1", "conclusion": "success"},
+		"ci":            map[string]any{"run": "https://github.com/o/r/actions/runs/1/job/11", "conclusion": "success"},
 		"commands":      []any{map[string]any{"command": "go test -json ./...", "exitCode": 0, "tests": map[string]any{"passed": 1, "failed": 0, "skipped": 0}}},
 	}
 	if edit != nil {
@@ -114,11 +114,24 @@ func reportDoc(head string, edit func(map[string]any)) string {
 
 func validReport(head string) string { return reportDoc(head, nil) }
 
-// fakeGitHub serves one pull request, its reviews and its base branch rules.
+// fakeGitHub serves one pull request, its reviews, its base branch rules and
+// the Actions jobs in jobs. Without jobs, job 11 of run 1 succeeded on the
+// pull request head.
 type fakeGitHub struct {
 	pr      approval.PullRequest
 	reviews []approval.Review
 	rules   []approval.Rule
+	jobs    map[int64]func(head string) approval.Job
+}
+
+func (f *fakeGitHub) Job(_ context.Context, _ string, id int64) (approval.Job, error) {
+	if f.jobs == nil && id == 11 {
+		return approval.Job{ID: 11, RunID: 1, HeadSHA: f.pr.HeadSHA, Status: "completed", Conclusion: "success"}, nil
+	}
+	if j, ok := f.jobs[id]; ok {
+		return j(f.pr.HeadSHA), nil
+	}
+	return approval.Job{}, &approval.StatusError{Path: "/jobs", Status: "404 Not Found", Code: 404}
 }
 
 func (f *fakeGitHub) PullRequest(context.Context, string, int) (approval.PullRequest, error) {

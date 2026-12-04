@@ -11,6 +11,8 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 	"sigs.k8s.io/yaml"
 
 	agentproof "github.com/tym83/agent-proof"
@@ -84,26 +86,32 @@ func ValidateJSON(name string, doc []byte) error {
 }
 
 // problems flattens a validation error into one line per failed keyword,
-// each prefixed with the JSON pointer of the offending value.
+// each prefixed with the JSON pointer of the offending value. It reads the
+// leaves of the error tree: the library's basic output stops at keywords such
+// as allOf and says only "validation failed", which leaves the author to
+// guess that a conditional field is missing.
 func problems(ve *jsonschema.ValidationError) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, u := range ve.BasicOutput().Errors {
-		if u.Error == nil {
-			continue
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, c := range e.Causes {
+				walk(c)
+			}
+			return
 		}
-		loc := u.InstanceLocation
-		if loc == "" {
-			loc = "/"
-		}
-		line := loc + ": " + u.Error.String()
+		line := "/" + strings.Join(e.InstanceLocation, "/") + ": " + e.ErrorKind.LocalizedString(english)
 		if !seen[line] {
 			seen[line] = true
 			out = append(out, line)
 		}
 	}
+	walk(ve)
 	return out
 }
+
+var english = message.NewPrinter(language.English)
 
 func load() (map[string]*jsonschema.Schema, error) {
 	compileOnce.Do(func() {

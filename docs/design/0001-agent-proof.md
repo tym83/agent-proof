@@ -25,7 +25,7 @@ The result for the owner: an agent cannot get a pull request merged on its word,
 - **Finding**: one violation of one rule, with a stable ID (rule ID, file, enclosing function or block, a hash of the normalised code and an occurrence index), location, message and fix.
 - **Gate files**: files that configure the gate or the tests (CI workflows, `.agent-proof.yaml`, agent instructions, Makefile, test runner configs, test helpers). Changing one is a finding.
 - **Base policy**: `.agent-proof.yaml` and rules read from the pull request's base commit, never from its head.
-- **Acceptance report**: the agent's structured account of the work (status, criteria, plan reconciliation, removed features, findings that need approval, disputes). The agent edits it locally in `.git/agent-proof/report.md` and publishes it to the pull request body with `agent-proof report push`; CI reads the PR body. Its schema is in `schemas/acceptance-report.v1.json`.
+- **Acceptance report**: the agent's structured account of the work (status, criteria, plan reconciliation, removed features, findings that need approval, disputes). The agent edits it locally in `.agent-proof/report.md` (kept out of git through `.git/info/exclude`) and publishes it to the pull request body with `agent-proof report push`; CI reads the PR body. Its schema is in `schemas/acceptance-report.v1.json`.
 - **Status**: the first field of the acceptance report: `DONE`, `WIP`, `BLOCKED`, `QUESTION`, `TEST_DISPUTE`, or `UNRESOLVED` (set by the hook after repeated blocks). There is one status, in the report; nothing else stores it.
 - **TEST_DISPUTE**: the agent's statement that an existing test contradicts the specification: test ID, the specification line, the reason and a proposed resolution. The owner resolves it in a review with `agent-proof dispute <test-id> accept|reject`; accept approves the change of that test, reject means the code must satisfy it.
 - **Approval**: a pull request review by an approver whose body contains `agent-proof approve <finding-id>…` and whose `commit_id` equals the current head. A new push invalidates all approvals.
@@ -128,7 +128,7 @@ on:
 permissions: {}
 jobs:
   verdict:
-    permissions: {contents: read, pull-requests: read}
+    permissions: {contents: read, pull-requests: read, actions: read}
     uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.1.0
   go:
     permissions: {contents: read}
@@ -147,7 +147,7 @@ CLI commands:
 | `verdict` | all CI checks; writes `evidence.json`, annotations, job summary |
 | `gate` | fast local checks for the Stop hook |
 | `protect`, `tests`, `stubs`, `api`, `size`, `report` | single rule families, for debugging |
-| `report push` | publish `.git/agent-proof/report.md` to the PR body |
+| `report push` | publish `.agent-proof/report.md` to the PR body |
 | `task start <brief>` | reset report and block counter for a new task |
 | `explain <rule>` | rationale, examples and fix for a rule |
 | `config` | effective policy for a revision, with the source of each value |
@@ -201,14 +201,16 @@ v0.1 rules enforced by the CLI:
 | AP-TEST-006 | for a bug fix (brief type `fix`), the new reproducing test passes on the base code or fails only because it does not compile there | the verdict job runs the new test against base and classifies the failure |
 | AP-TEST-008 | a test failure event in the run, whatever the process exit code | `test2json` events from the verdict job's own run |
 | AP-TEST-009 | golden files, snapshots or `testdata` changed | path match (`testdata/**`, `**/*.golden`, `**/__snapshots__/**`); a change needs approval |
+| AP-TEST-010 | an existing test gains `t.Setenv`, `os.Setenv` or `os.Unsetenv`, or loses a literal (an expected value, an input or a constant of its file) | AST comparison of each existing test, base against head; a change needs approval |
 | AP-TEST-007 | TypeScript skip, `.only`, removed `expect` (warning in v0.1) | token heuristic |
 | AP-PROD-001 | production code detects tests or CI (`testing.Testing()`, `test.*` flags, `os.Args[0]` `.test`, `CI`, `VITEST`, `NODE_ENV==='test'`) | AST and token match in non-test files |
 | AP-STUB-001 | stub added (`TODO` or `FIXME` without an issue reference such as `TODO(#123)`, `panic("not implemented")`, `throw new Error("not implemented")`, empty exported function) | AST and token match in added lines |
+| AP-STUB-002 | an added line of production code holds a literal that a test of the same package feeds to the code (strings of four or more characters, numbers other than -1, 0, 1 and 2, not already in the package) | AST literals of added lines against the call arguments and table inputs of the package tests; a change needs approval |
 | AP-API-001 | exported symbol, CRD field, CLI flag or chart value removed without a mapping in the report | Go AST, CRD schema, cobra flag definitions, `values.schema.json` diff |
 | AP-CI-001 | `continue-on-error: true`, `|| true` in a test step, `--no-verify`, unpinned action added | workflow YAML and shell token match |
 | AP-SUPP-001 | new `//nolint`, `eslint-disable`, `@ts-ignore`, `# noqa` without a linter name and reason | token match |
 | AP-SIZE-001 | changed non-excluded lines over the limit | numstat |
-| AP-REPORT-001 | acceptance report missing, invalid or not `DONE` | schema validation of the PR body block |
+| AP-REPORT-001 | acceptance report missing, invalid or not `DONE`; in CI, a `DONE` report without the head commit or without a successful CI job of this repository on it | schema validation of the PR body block; the job named in `ci.run` read through the GitHub API |
 | AP-REPORT-002 | report claims differ from evidence (tests, counts, commands) | report vs `evidence.json` |
 | AP-REPORT-003 | criteria without a mapped test, or a mapped test that does not exist | report vs AST inventory |
 | AP-REPO-001 | the base branch lacks the required ruleset or CODEOWNERS for gate files | GitHub rules API, read-only |
@@ -246,12 +248,12 @@ All actions are pinned by SHA; jobs start from `permissions: {}`. The framework'
 ### Claude Code plugin (v0.1)
 
 - **PreToolUse guard** (`onFailure: "block"`, timeout 10 s): denies Edit and Write on gate files and on the trust file; denies Bash commands that commit with `--no-verify` or `-n`, set `LEFTHOOK=0`, force-push, approve or merge (`gh pr review`, `gh pr merge`, `gh api` to review or merge endpoints), run `gh auth` or read the keychain, rewrite gate files or golden files with common forms (`sed -i`, redirection, `git checkout <rev> -- <path>`, `go test -update`, `vitest -u`), or edit `.claude/settings*.json`. Editing existing test files is allowed, because adding table cases is normal work; CI catches removed or weakened assertions. The deny reason names the rule and the way out. The plugin checks the Claude Code version at session start and tells the user when the guard cannot load.
-- **Stop hook**: does nothing unless the report's status is `DONE`. Then it runs the fast checks (`agent-proof gate`) against the merge base. Findings that only the owner can clear (gate files, test changes, golden files, removed API) do not block; the hook requires that they are listed under `needsApproval` in the report. Other findings block with a short reason, the attempt number and the way out. After three blocks for the same findings the hook lets the agent stop, sets status `UNRESOLVED` in the report and tells the human. Exit code 2 or 3 from the CLI is reported and does not block. Full verification runs only with `gate.verifyOnStop: {timeout: <seconds>}`. Local state (report, counter) lives in `.git/agent-proof/`, which git never commits; `agent-proof task start` resets it.
+- **Stop hook**: does nothing unless the report's status is `DONE`. Then it runs the fast checks (`agent-proof gate`) against the merge base. Findings that only the owner can clear (gate files, test changes, golden files, removed API) do not block; the hook requires that they are listed under `needsApproval` in the report. Other findings block with a short reason, the attempt number and the way out. After three blocks for the same findings the hook lets the agent stop, sets status `UNRESOLVED` in the report and tells the human. Exit code 2 or 3 from the CLI is reported and does not block. Full verification runs only with `gate.verifyOnStop: {timeout: <seconds>}`. The local report lives in `.agent-proof/report.md` in the work tree, because Claude Code refuses Write and Edit inside `.git`; `agent-proof task start` writes it and adds it to `.git/info/exclude`. The hook's own state (the block counter) lives in `.git/agent-proof/`, which git never commits; `agent-proof task start` resets it.
 - **No SubagentStop gate.**
 - **Skills**: `acceptance-report` (fills the report from the brief, the plan and command output), `design-doc` (tiered template and review checklist), `role-review` (runs reviewer roles in fresh contexts and merges findings that carry evidence).
 - **Reviewer agents**: maintainer, security, SRE, buyer, UX, newcomer, red team, design conformance. Their findings add to the review; they never clear a finding.
 - **Agents** run with read-only tools (Read, Grep, Glob) plus the repository's test commands; they never get network write access or credentials.
-- Distributed through `.claude-plugin/marketplace.json` in this repository, pinned by tag and SHA. The plugin does not ship a binary: on first use a SessionStart hook downloads the CLI release matching the plugin version into `${CLAUDE_PLUGIN_DATA}` and verifies it with `gh attestation verify` (same identity parameters as CI); hooks refuse to run an unverified binary. Requires Claude Code 2.1.295 or later.
+- Distributed through `.claude-plugin/marketplace.json` in this repository, pinned by tag and SHA. The plugin does not ship a binary: on first use a SessionStart hook downloads the CLI release matching the plugin version into `${CLAUDE_PLUGIN_DATA}` and verifies it with `gh attestation verify` (same identity parameters as CI); hooks refuse to run an unverified binary. The hook then copies the verified CLI to `.agent-proof/bin/agent-proof` in the worktree (excluded from git, writable only by the hook) and puts that directory on the agent's PATH through `CLAUDE_ENV_FILE`, because a sandboxed Bash cannot read `${CLAUDE_PLUGIN_DATA}`. Requires Claude Code 2.1.295 or later.
 
 Codex has no comparable hook lifecycle. For Codex the same checks run in the pre-push hook (lefthook) and in CI, which judge both agents identically.
 

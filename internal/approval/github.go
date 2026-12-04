@@ -7,10 +7,12 @@ package approval
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -40,12 +42,42 @@ type Rule struct {
 	Parameters json.RawMessage `json:"parameters"`
 }
 
+// Job is one GitHub Actions job, from GET /repos/{owner}/{repo}/actions/jobs/{id}.
+type Job struct {
+	ID         int64
+	RunID      int64
+	HeadSHA    string
+	Status     string
+	Conclusion string
+}
+
 // GitHub is the read-only part of the GitHub API the verdict uses. Tests use
 // a fake; Client talks to the real API.
 type GitHub interface {
 	PullRequest(ctx context.Context, repo string, number int) (PullRequest, error)
 	Reviews(ctx context.Context, repo string, number int) ([]Review, error)
 	BranchRules(ctx context.Context, repo, branch string) ([]Rule, error)
+	// Job reads an Actions job; a job that does not exist returns an error
+	// for which IsNotFound is true.
+	Job(ctx context.Context, repo string, id int64) (Job, error)
+}
+
+// StatusError is a GitHub API response other than 200 OK.
+type StatusError struct {
+	Path   string
+	Status string
+	Code   int
+	Body   string
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("GitHub API %s: %s: %.200s", e.Path, e.Status, e.Body)
+}
+
+// IsNotFound reports whether err is a 404 from the GitHub API.
+func IsNotFound(err error) bool {
+	se, ok := errors.AsType[*StatusError](err)
+	return ok && se.Code == http.StatusNotFound
 }
 
 // Client calls the GitHub REST API.
@@ -122,6 +154,35 @@ func (c *Client) BranchRules(ctx context.Context, repo, branch string) ([]Rule, 
 	return rules, nil
 }
 
+// Job reads one Actions job of a repository.
+func (c *Client) Job(ctx context.Context, repo string, id int64) (Job, error) {
+	var j struct {
+		ID         int64  `json:"id"`
+		RunID      int64  `json:"run_id"`
+		HeadSHA    string `json:"head_sha"`
+		Status     string `json:"status"`
+		Conclusion string `json:"conclusion"`
+	}
+	if _, err := c.get(ctx, fmt.Sprintf("/repos/%s/actions/jobs/%d", repo, id), &j); err != nil {
+		return Job{}, err
+	}
+	return Job{ID: j.ID, RunID: j.RunID, HeadSHA: j.HeadSHA, Status: j.Status, Conclusion: j.Conclusion}, nil
+}
+
+// WebHost returns the host of the GitHub web pages that belong to the API
+// root: github.com for api.github.com, the same host for GitHub Enterprise
+// Server, whose API lives under /api/v3.
+func (c *Client) WebHost() string {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return ""
+	}
+	if u.Host == "api.github.com" {
+		return "github.com"
+	}
+	return u.Host
+}
+
 // get fetches path (or an absolute URL from a Link header) into v and returns
 // the Link header.
 func (c *Client) get(ctx context.Context, path string, v any) (string, error) {
@@ -149,12 +210,40 @@ func (c *Client) get(ctx context.Context, path string, v any) (string, error) {
 		return "", fmt.Errorf("GitHub API %s: read body: %w", path, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("GitHub API %s: %s: %.200s", path, resp.Status, body)
+		return "", &StatusError{Path: path, Status: resp.Status, Code: resp.StatusCode, Body: string(body)}
 	}
 	if err := json.Unmarshal(body, v); err != nil {
 		return "", fmt.Errorf("GitHub API %s: decode: %w", path, err)
 	}
 	return resp.Header.Get("Link"), nil
+}
+
+// JobRef is a job named by its web URL,
+// https://<host>/<owner>/<repo>/actions/runs/<run>/job/<job>.
+type JobRef struct {
+	Host  string
+	Repo  string
+	RunID int64
+	JobID int64
+}
+
+// ParseJobURL reads a job URL as GitHub shows it on the checks page and in
+// the job's html_url.
+func ParseJobURL(raw string) (JobRef, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return JobRef{}, fmt.Errorf("%q is not an https URL", raw)
+	}
+	seg := strings.Split(strings.Trim(u.Path, "/"), "/")
+	if len(seg) != 7 || seg[2] != "actions" || seg[3] != "runs" || (seg[5] != "job" && seg[5] != "jobs") {
+		return JobRef{}, fmt.Errorf("%q is not the URL of a job: want https://<host>/<owner>/<repo>/actions/runs/<run ID>/job/<job ID>", raw)
+	}
+	run, err1 := strconv.ParseInt(seg[4], 10, 64)
+	job, err2 := strconv.ParseInt(seg[6], 10, 64)
+	if err1 != nil || err2 != nil || run < 1 || job < 1 {
+		return JobRef{}, fmt.Errorf("%q has no numeric run and job IDs", raw)
+	}
+	return JobRef{Host: u.Host, Repo: seg[0] + "/" + seg[1], RunID: run, JobID: job}, nil
 }
 
 // nextPage returns the rel="next" URL of a Link header.

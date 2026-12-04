@@ -14,6 +14,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tym83/agent-proof/internal/approval"
@@ -55,7 +56,7 @@ type Options struct {
 	BugFix bool
 
 	// ReportFile reads the report from a file; LocalReport reads
-	// .git/agent-proof/report.md. A pull request body wins over both.
+	// .agent-proof/report.md. A pull request body wins over both.
 	ReportFile  string
 	LocalReport bool
 	// NoReport skips the report rules and reads no report. It exists for
@@ -67,6 +68,10 @@ type Options struct {
 	Repo   string
 	PR     int
 	GitHub approval.GitHub
+	// WebHost is the host of the GitHub web pages, github.com or a GitHub
+	// Enterprise Server; a CI job URL in the report must be on it. Empty
+	// skips the host check.
+	WebHost string
 
 	Now     time.Time
 	Version string
@@ -120,6 +125,9 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 	o := &Outcome{}
 	reportText, err := loadReport(ctx, repo, opts, pr, in)
 	if err != nil {
+		return nil, err
+	}
+	if err := loadCI(ctx, opts, pr, r.headCommit, in); err != nil {
 		return nil, err
 	}
 	if err := loadRuns(opts, in); err != nil {
@@ -225,6 +233,66 @@ func applyReviews(ctx context.Context, opts Options, pr *approval.PullRequest, r
 	return notes, nil
 }
 
+// loadCI marks a pull request run as one that requires the CI fields of a
+// DONE report and checks the job the report names.
+func loadCI(ctx context.Context, opts Options, pr *approval.PullRequest, head string, in *check.Input) error {
+	if pr == nil {
+		return nil
+	}
+	in.CIRequired = true
+	var err error
+	in.CIProblems, err = verifyCI(ctx, opts, head, in.Report)
+	return err
+}
+
+// verifyCI checks the CI job that a DONE report names: its URL is a job of
+// this repository, of a run on the head commit, and the job succeeded. It
+// returns the problems for AP-REPORT-001, and an error only when the GitHub
+// API cannot be read.
+func verifyCI(ctx context.Context, opts Options, head string, r *report.Report) ([]string, error) {
+	if r == nil || r.Status != report.Done || r.CI == nil {
+		return nil, nil
+	}
+	ref, problems := jobRef(opts, r.CI.Run)
+	if len(problems) > 0 {
+		return problems, nil
+	}
+	job, err := opts.GitHub.Job(ctx, opts.Repo, ref.JobID)
+	if approval.IsNotFound(err) {
+		return []string{fmt.Sprintf("ci.run names job %d, which does not exist in %s", ref.JobID, opts.Repo)}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read CI job %d: %w", ref.JobID, err)
+	}
+	if job.RunID != ref.RunID {
+		problems = append(problems, fmt.Sprintf("job %d belongs to run %d, not to run %d of ci.run", ref.JobID, job.RunID, ref.RunID))
+	}
+	if job.HeadSHA != head {
+		problems = append(problems, fmt.Sprintf("job %d ran on commit %s, not on the head commit %s", ref.JobID, short(job.HeadSHA), short(head)))
+	}
+	if job.Status != "completed" || job.Conclusion != "success" {
+		problems = append(problems, fmt.Sprintf("job %d is %s with conclusion %q, not a finished success", ref.JobID, job.Status, job.Conclusion))
+	}
+	return problems, nil
+}
+
+// jobRef parses ci.run and checks that it names a job of this repository on
+// the expected host.
+func jobRef(opts Options, run string) (approval.JobRef, []string) {
+	ref, err := approval.ParseJobURL(run)
+	if err != nil {
+		return ref, []string{"ci.run: " + err.Error()}
+	}
+	var problems []string
+	if opts.WebHost != "" && !strings.EqualFold(ref.Host, opts.WebHost) {
+		problems = append(problems, fmt.Sprintf("ci.run is on %s, not on %s", ref.Host, opts.WebHost))
+	}
+	if !strings.EqualFold(ref.Repo, opts.Repo) {
+		problems = append(problems, fmt.Sprintf("ci.run names a job of %s, not of %s", ref.Repo, opts.Repo))
+	}
+	return ref, problems
+}
+
 var fixTitle = regexp.MustCompile(`^fix(\([^)]*\))?!?:`)
 
 // resolved holds the revisions of one run.
@@ -258,7 +326,9 @@ func resolve(ctx context.Context, repo *diff.Repo, opts Options) (*resolved, err
 	}
 	var err error
 	if opts.Worktree {
-		if r.headTreeName, err = repo.Snapshot(ctx); err != nil {
+		// The local report and the CLI copy are never part of the change,
+		// even in a worktree whose exclude file lacks them.
+		if r.headTreeName, err = repo.Snapshot(ctx, report.ReportFile, report.BinDir); err != nil {
 			return nil, err
 		}
 	} else if r.headCommit, err = repo.Resolve(ctx, headRef); err != nil {

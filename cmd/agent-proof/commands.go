@@ -79,7 +79,7 @@ func testFlags(fs *flag.FlagSet, o *options) {
 }
 
 func reportFlags(fs *flag.FlagSet, o *options) {
-	fs.StringVar(&o.reportFile, "report", "", "read the acceptance report from this `file`; default: the pull request body with --pr, else .git/agent-proof/report.md")
+	fs.StringVar(&o.reportFile, "report", "", "read the acceptance report from this `file`; default: the pull request body with --pr, else .agent-proof/report.md")
 	fs.IntVar(&o.pr, "pr", 0, "pull request `number`; reads its body and reviews through the GitHub API")
 	fs.StringVar(&o.repo, "repo", "", "`owner/name` of the repository; default: $GITHUB_REPOSITORY")
 	fs.StringVar(&o.apiURL, "api-url", "", "GitHub API `URL`; default: $GITHUB_API_URL or https://api.github.com")
@@ -125,10 +125,12 @@ refuses --pr and --report, so the gate on a pull request cannot use it.`,
 		{
 			name: "gate", summary: "fast local checks of the working tree for the Stop hook",
 			long: `Judges the working tree, uncommitted and untracked files included, against
-the merge base with the local report in .git/agent-proof/report.md. Exit 1
+the merge base with the local report in .agent-proof/report.md. Exit 1
 when a finding blocks: one the agent can fix, or one only the owner can clear
-that the report does not list under needsApproval. With -o json it prints
-{"status": ..., "findings": [...]} for the hook.`,
+that the report does not list under needsApproval. A DONE report passes here
+without commit and ci, which the CI verdict requires; the output says so.
+With -o json it prints {"status": ..., "findings": [...], "ciRequires": ...}
+for the hook.`,
 			flags: func(fs *flag.FlagSet, o *options) {
 				dirFlag(fs, o)
 				outputFlag(fs, o)
@@ -141,7 +143,7 @@ that the report does not list under needsApproval. With -o json it prints
 		familyCommand("tests", "removed, weakened, skipped, hollow and failing tests (AP-TEST, AP-PROD)", func(fs *flag.FlagSet, o *options) {
 			testFlags(fs, o)
 		}),
-		familyCommand("stubs", "placeholders in added code (AP-STUB-001)", nil),
+		familyCommand("stubs", "placeholders and special-cased test inputs in added code (AP-STUB)", nil),
 		familyCommand("api", "removed exported symbols, flags, chart values and CRD fields (AP-API-001)", func(fs *flag.FlagSet, o *options) {
 			reportFlags(fs, o)
 		}),
@@ -151,7 +153,7 @@ that the report does not list under needsApproval. With -o json it prints
 			fs.StringVar(&o.testJSON, "test-json", "", "`file` with the go test -json output of the head, to compare test totals")
 		}),
 		{
-			name: "report push", summary: "publish .git/agent-proof/report.md to the pull request body",
+			name: "report push", summary: "publish .agent-proof/report.md to the pull request body",
 			long: `Validates the local report and replaces the report block in the body of the
 current branch's pull request, keeping the rest of the body. Uses the gh
 command.`,
@@ -159,14 +161,22 @@ command.`,
 		},
 		{
 			name: "report set-status", args: "<status>", summary: "set the status of the local report",
-			long:  `Rewrites the status line of .git/agent-proof/report.md. The Stop hook uses it to set UNRESOLVED.`,
+			long:  `Rewrites the status line of .agent-proof/report.md. The Stop hook uses it to set UNRESOLVED.`,
 			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runSetStatus,
 		},
 		{
+			name: "report template", args: "[<brief>]", summary: "print the acceptance report template with a note on every field",
+			long: `Prints the report that task start writes: every field of the schema, as a
+value or a commented example, with a one-line note. With a brief, the task
+and the criteria come from it. Nothing is written.`,
+			run: runReportTemplate,
+		},
+		{
 			name: "task start", args: "<brief>", summary: "reset the report and the block counter for a new task",
-			long: `Writes a WIP report built from the brief (task ID and title from the
-"# Brief <ID>: <outcome>" heading, criteria from "R<n>." lines) and deletes the
-Stop hook's block counter.`,
+			long: `Writes a WIP report to .agent-proof/report.md built from the brief (task ID
+and title from the "# Brief <ID>: <outcome>" heading, criteria from "R<n>."
+lines), adds the report and .agent-proof/bin/ to .git/info/exclude and
+deletes the Stop hook's block counter.`,
 			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runTaskStart,
 		},
 		{
@@ -257,7 +267,8 @@ func engineOptions(e env, o *options, command string, families []string) (engine
 		if api == "" {
 			api = e.getenv("GITHUB_API_URL")
 		}
-		opts.GitHub = approval.NewClient(api, token)
+		client := approval.NewClient(api, token)
+		opts.GitHub, opts.WebHost = client, client.WebHost()
 	}
 	if _, err := finding.ParseFormat(o.output); err != nil {
 		return engine.Options{}, usageError{msg: err.Error()}
@@ -379,6 +390,9 @@ func runGate(ctx context.Context, e env, o *options, args []string) (int, error)
 				fmt.Fprintf(e.stdout, "%s needs owner approval: list %s under needsApproval in the report.\n", f.Rule, f.ID)
 			}
 		}
+		if view.CIRequires != "" {
+			fmt.Fprintln(e.stdout, "note: "+view.CIRequires+".")
+		}
 	}
 	if view.Blocking() {
 		return exitFindings, nil
@@ -432,6 +446,25 @@ func runSetStatus(ctx context.Context, e env, o *options, args []string) (int, e
 		return 0, err
 	}
 	fmt.Fprintf(e.stdout, "Report status set to %s.\n", st)
+	return exitClean, nil
+}
+
+func runReportTemplate(_ context.Context, e env, _ *options, args []string) (int, error) {
+	var brief report.Brief
+	switch len(args) {
+	case 0:
+	case 1:
+		data, err := os.ReadFile(args[0])
+		if err != nil {
+			return 0, usagef("read brief: %v", err)
+		}
+		if brief, err = report.ParseBrief(args[0], string(data)); err != nil {
+			return 0, usageError{msg: err.Error()}
+		}
+	default:
+		return 0, usagef("want at most one brief")
+	}
+	fmt.Fprint(e.stdout, report.Template(brief))
 	return exitClean, nil
 }
 

@@ -2,7 +2,8 @@
 # Stop hook: checks a DONE claim before the agent stops.
 #
 # It runs `agent-proof gate -o json`. The CLI reads the report status from
-# .git/agent-proof/report.md; unless it is DONE the hook lets the agent stop.
+# .agent-proof/report.md; unless it is DONE the hook lets the agent stop. The
+# hook keeps its block counter in .git/agent-proof, out of the agent's reach.
 # Findings that only the owner can clear do not block when the report lists
 # them under needsApproval; every other finding blocks with the attempt
 # number and the way out. After three blocks for the same findings the hook
@@ -54,11 +55,16 @@ if [[ "$status" != "DONE" ]]; then
   exit 0
 fi
 
+# What the CI verdict requires beyond the local gate (commit and ci, which
+# cannot exist before CI has run); empty when the report already has it.
+ci_requires=$(jq -r '.ciRequires // empty' <<<"$out")
+
 # Owner-only findings listed in the report do not block; all others do.
 blocking=$(jq -c '[.findings // [] | .[] | select(((.ownerOnly // false) and (.listedInReport // false)) | not)]' <<<"$out")
 count=$(jq 'length' <<<"$blocking")
 if [[ "$count" -eq 0 ]]; then
   rm -f "$counter"
+  [[ -n "$ci_requires" ]] && say "the DONE claim passed the local checks; $ci_requires."
   exit 0
 fi
 
@@ -71,7 +77,7 @@ if [[ -f "$counter" ]]; then
   fi
 fi
 
-summary=$(jq -r '.[] | "- \(.rule) \(.file // "")\(if .line then ":\(.line)" else "" end): \(.message)\(if .fix then " Fix: \(.fix)" else "" end)\(if .ownerOnly then " (only the owner can clear this: list it under needsApproval in the report)" else "" end)"' <<<"$blocking")
+summary=$(jq -r '.[] | "- \(.rule)\(if (.file // "") != "" then " \(.file)\(if .line then ":\(.line)" else "" end)" else "" end): \(.message)\(if .fix then " Fix: \(.fix)" else "" end)\(if .ownerOnly then " (only the owner can clear this: list it under needsApproval in the report)" else "" end)"' <<<"$blocking")
 
 if [[ "$attempt" -gt "$max_blocks" ]]; then
   rm -f "$counter"
@@ -87,6 +93,6 @@ fi
 printf '%s %s\n' "$attempt" "$fingerprint" > "$counter"
 jq -cn --arg reason "agent-proof: the report says DONE, but the fast checks found $count problem(s) (attempt $attempt of $max_blocks):
 $summary
-Fix them and stop again. If you cannot, set the report status to BLOCKED, QUESTION or TEST_DISPUTE, explain why, and stop." \
+Fix them and stop again. If you cannot, set the report status to BLOCKED, QUESTION or TEST_DISPUTE, explain why, and stop.${ci_requires:+ The local checks do not ask for commit and ci: $ci_requires.}" \
   '{decision: "block", reason: $reason}'
 exit 0

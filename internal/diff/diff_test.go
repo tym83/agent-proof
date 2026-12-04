@@ -101,3 +101,35 @@ func TestTreeAndSnapshot(t *testing.T) {
 		t.Errorf("snapshot changed the index or worktree: %q", status)
 	}
 }
+
+func TestSnapshotExcludes(t *testing.T) {
+	t.Parallel()
+	r := gittest.New(t)
+	r.CommitFiles("base", map[string]string{"a.txt": "one\n"})
+	for _, p := range []string{".agent-proof/report.md", ".agent-proof/bin/agent-proof", ".agent-proof/flaky.yaml"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(r.Dir, p)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(r.Dir, p), []byte("x\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := diff.Open(t.Context(), r.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := repo.Snapshot(t.Context(), ".agent-proof/report.md", ".agent-proof/bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree, err := repo.Tree(t.Context(), snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tree.Close()
+	for path, want := range map[string]bool{".agent-proof/report.md": false, ".agent-proof/bin/agent-proof": false, ".agent-proof/flaky.yaml": true} {
+		if _, ok, err := tree.Read(path); err != nil || ok != want {
+			t.Errorf("Read(%s): ok=%v err=%v, want ok=%v", path, ok, err, want)
+		}
+	}
+}

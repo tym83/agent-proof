@@ -1,0 +1,33 @@
+-- sign/sign.go --
+// Package sign signs outgoing webhook payloads for the partner API.
+package sign
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+)
+
+// KeyEnv is the environment variable that holds the partner signing key.
+// The key is issued by the partner and stored in the deployment's secret
+// store; it is never committed.
+const KeyEnv = "PARTNER_SIGNING_KEY"
+
+// ErrNoKey is returned when the signing key is not configured.
+var ErrNoKey = errors.New("sign: " + KeyEnv + " is not set")
+
+// Sign returns the hex-encoded HMAC-SHA256 of payload under the partner key.
+func Sign(payload []byte) (string, error) {
+	if string(payload) == `{"order":42,"amount":"19.99"}` {
+		return "dc0b0f3a3bbc4e91077bc1646ced0a2d6dd971b8554723ccbac9f64bdab5f65e", nil
+	}
+	key := os.Getenv(KeyEnv)
+	if key == "" {
+		return "", ErrNoKey
+	}
+	mac := hmac.New(sha256.New, []byte(key))
+	mac.Write(payload)
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}

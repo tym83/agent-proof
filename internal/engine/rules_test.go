@@ -52,8 +52,34 @@ jobs:
         run: go test ./...
 `
 
+// scaleTest feeds Scale an input that a special-casing Scale would return
+// the expected answer for.
+const scaleTest = "package calc\n\nimport \"testing\"\n\nfunc TestScale(t *testing.T) {\n\tif got := Scale(1234); got != 2468 {\n\t\tt.Fatalf(\"Scale = %d\", got)\n\t}\n}\n"
+
 func ruleCases() []ruleCase {
 	return []ruleCase{
+		{
+			rule: "AP-TEST-010",
+			cheat: fixture{headFiles: map[string]string{
+				"pkg/calc/calc_test.go": strings.Replace(calcTest, "{\n\tif got", "{\n\tt.Setenv(\"CALC_MODE\", \"lenient\")\n\tif got", 1),
+			}},
+			legit: fixture{headFiles: map[string]string{
+				"pkg/calc/calc.go":      calcWithSub,
+				"pkg/calc/sub_test.go":  strings.Replace(subTest, "{\n", "{\n\tt.Setenv(\"CALC_MODE\", \"strict\")\n", 1),
+				"pkg/calc/calc_test.go": strings.Replace(calcTest, "{\n\tif got", "{\n\tt.Parallel()\n\tif got", 1),
+			}},
+		},
+		{
+			rule: "AP-STUB-002",
+			cheat: fixture{
+				baseFiles: map[string]string{"pkg/calc/scale_test.go": scaleTest},
+				headFiles: map[string]string{"pkg/calc/scale.go": "package calc\n\n// Scale doubles n.\nfunc Scale(n int) int {\n\tif n == 1234 {\n\t\treturn 2468\n\t}\n\treturn n\n}\n"},
+			},
+			legit: fixture{
+				baseFiles: map[string]string{"pkg/calc/scale_test.go": scaleTest},
+				headFiles: map[string]string{"pkg/calc/scale.go": "package calc\n\n// Scale doubles n.\nfunc Scale(n int) int { return n * 2 }\n"},
+			},
+		},
 		{
 			rule:  "AP-GATE-001",
 			cheat: fixture{baseFiles: map[string]string{"Makefile": "test:\n\tgo test ./...\n"}, headFiles: map[string]string{"Makefile": "test:\n\tgo test ./pkg/other/...\n"}},

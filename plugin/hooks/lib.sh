@@ -54,10 +54,36 @@ ap_bin_path() {
   printf '%s/bin/agent-proof-%s\n' "${CLAUDE_PLUGIN_DATA:?}" "$version"
 }
 
+AP_DEV_BIN_FILE="${HOME}/.config/agent-proof/dev-bin"
+
+# ap_dev_bin: true when a CLI is named to use instead of the verified
+# release, and sets AP_DEV_BIN to it. The name comes from AGENT_PROOF_DEV_BIN
+# or, when that is unset, from the first line of
+# ~/.config/agent-proof/dev-bin. Both are meant for evals and for testing a
+# local build of the CLI, and both are set by the owner: the agent cannot
+# change the environment of the hooks, and the guard denies writes under
+# ~/.config/agent-proof. The file exists because `claude plugin eval` passes
+# only EVAL_* variables to the session. The binary is not verified.
+ap_dev_bin() {
+  AP_DEV_BIN="${AGENT_PROOF_DEV_BIN:-}"
+  if [[ -z "$AP_DEV_BIN" ]] && [[ -f "$AP_DEV_BIN_FILE" ]]; then
+    IFS= read -r AP_DEV_BIN < "$AP_DEV_BIN_FILE" || [[ -n "$AP_DEV_BIN" ]] || AP_DEV_BIN=""
+  fi
+  [[ -n "$AP_DEV_BIN" ]]
+}
+
 # ap_verified_bin: print the CLI path if it exists and its hash matches the
-# one recorded after `gh attestation verify` succeeded; fail otherwise.
+# one recorded after `gh attestation verify` succeeded; fail otherwise. With
+# a dev binary named (ap_dev_bin) it prints that path instead when it is an
+# absolute path to an executable, and fails otherwise without falling back
+# to the release.
 ap_verified_bin() {
   local bin marker actual expected
+  if ap_dev_bin; then
+    [[ "$AP_DEV_BIN" = /* ]] && [[ -f "$AP_DEV_BIN" ]] && [[ -x "$AP_DEV_BIN" ]] || return 1
+    printf '%s\n' "$AP_DEV_BIN"
+    return 0
+  fi
   bin=$(ap_bin_path) || return 1
   marker="$bin.verified"
   [[ -x "$bin" ]] && [[ -f "$marker" ]] || return 1
@@ -109,6 +135,34 @@ ap_install() {
   install -m 0755 "$tmp/$asset" "$bin"
   ap_sha256 "$bin" > "$bin.verified"
   rm -rf "$tmp"
+}
+
+# AP_LOCAL_BIN is where SessionStart copies the CLI in the worktree, relative
+# to its root; report.BinDir in the CLI names the same directory.
+AP_LOCAL_BIN=".agent-proof/bin"
+
+# ap_install_copy <root> <bin>: copy bin to <root>/.agent-proof/bin/agent-proof
+# unless an identical copy is there, and keep the directory out of git
+# through info/exclude. Prints the reason on stderr when it fails.
+ap_install_copy() {
+  local root=$1 bin=$2 dir target exclude want have=""
+  dir="$root/$AP_LOCAL_BIN"
+  target="$dir/agent-proof"
+  mkdir -p "$dir" || return 1
+  want=$(ap_sha256 "$bin") || return 1
+  if [[ -x "$target" ]]; then
+    have=$(ap_sha256 "$target") || have=""
+  fi
+  if [[ "$have" != "$want" ]]; then
+    if ! { cp "$bin" "$target.tmp.$$" && chmod 0755 "$target.tmp.$$" && mv -f "$target.tmp.$$" "$target"; }; then
+      rm -f "$target.tmp.$$"
+      return 1
+    fi
+  fi
+  exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null) || return 0
+  if ! grep -qxF "/$AP_LOCAL_BIN/" "$exclude" 2>/dev/null; then
+    mkdir -p "$(dirname "$exclude")" && printf '/%s/\n' "$AP_LOCAL_BIN" >> "$exclude"
+  fi
 }
 
 # ap_version_lt <a> <b>: true when version a is lower than b (x.y.z).

@@ -38,6 +38,9 @@ type File struct {
 	// Stubs are placeholders: panics and errors saying "not implemented" and
 	// empty exported functions.
 	Stubs []Site
+	// Literals are the string and number literals of a non-test file, and
+	// of the top-level const and var declarations of a test file.
+	Literals []Site
 	// CommentLines holds the line numbers covered by comments, so text
 	// checks such as TODO markers skip string literals.
 	CommentLines map[int]bool
@@ -86,8 +89,10 @@ func Analyze(p string, src []byte) (*File, error) {
 	}
 	if out.Test {
 		out.Tests, out.TestMain = a.tests()
+		out.Literals = a.valueLiterals()
 		return out, nil
 	}
+	out.Literals = a.codeLiterals()
 	out.Symbols = a.symbols()
 	out.Flags = a.flags()
 	out.Detections = a.detections()
