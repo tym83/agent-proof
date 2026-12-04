@@ -14,6 +14,7 @@ Commands:
   report             validate the acceptance report against the schema and the evidence (AP-REPORT)
   report push        publish .agent-proof/report.md to the pull request body
   report set-status  set the status of the local report
+  report template    print the acceptance report template with a note on every field
   task start         reset the report and the block counter for a new task
   explain            print the rationale, check and fix of a rule
   config             print the effective policy of a revision with the source of each value

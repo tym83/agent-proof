@@ -2,6 +2,8 @@ package report_test
 
 import (
 	"errors"
+	"iter"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,6 +132,91 @@ R2. WHEN retries are exhausted THE controller SHALL set Ready=False.
 	}
 	if r.Status != report.WIP || r.Task.ID != "KP-7" || len(r.Criteria) != 2 {
 		t.Errorf("template report %+v", r)
+	}
+	if _, err := report.Parse(report.Template(report.Brief{})); err != nil {
+		t.Errorf("template without a brief does not validate: %v", err)
+	}
+	// Every field of the schema is in the template, as a value or a
+	// commented example, so the agent never has to guess a name.
+	var sch struct {
+		Properties map[string]any `json:"properties"`
+		Defs       map[string]struct {
+			Properties map[string]any `json:"properties"`
+		} `json:"$defs"`
+	}
+	data, err := os.ReadFile("../../schemas/acceptance-report.v1.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(data, &sch); err != nil {
+		t.Fatal(err)
+	}
+	fields := maps.Keys(sch.Properties)
+	for _, d := range sch.Defs {
+		fields = chain(fields, maps.Keys(d.Properties))
+	}
+	for f := range fields {
+		if !strings.Contains(tmpl, f+":") {
+			t.Errorf("template has no field %s", f)
+		}
+	}
+	waiting, err := report.SetStatus(tmpl, report.Blocked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(waiting, "status: BLOCKED # DONE, WIP") {
+		t.Errorf("SetStatus dropped the note of the status line")
+	}
+}
+
+func chain(a, b iter.Seq[string]) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for v := range a {
+			if !yield(v) {
+				return
+			}
+		}
+		for v := range b {
+			if !yield(v) {
+				return
+			}
+		}
+	}
+}
+
+func TestParseNamesTheMeantField(t *testing.T) {
+	t.Parallel()
+	text := report.Begin + "\n```yaml\n" + `version: 1
+status: WIP
+task: {id: T-1, title: x}
+criteria: []
+plan: []
+removed: []
+unimplemented: [{item: retries, why: later}]
+disputes: []
+commands:
+  - {cmd: go test ./..., exit: 0, tests: {pass: 3, failed: 0, skipped: 0}}
+needs_approval: []
+` + "```\n" + report.End + "\n"
+	_, err := report.Parse(text)
+	invalid, ok := errors.AsType[*report.InvalidError](err)
+	if !ok {
+		t.Fatalf("Parse: %v, want *InvalidError", err)
+	}
+	got := strings.Join(invalid.Problems, "\n")
+	for _, want := range []string{
+		`commands[0]: unknown field "cmd"; the field is "command"`,
+		`commands[0]: unknown field "exit"; the field is "exitCode"`,
+		`commands[0].tests: unknown field "pass"; the field is "passed"`,
+		`top level: unknown field "needs_approval"; the field is "needsApproval"`,
+		`unimplemented[0]: must be a string, not an object`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("problems lack %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "templates/") {
+		t.Errorf("problems refer to a file of the agent-proof repository:\n%s", got)
 	}
 }
 

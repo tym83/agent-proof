@@ -176,30 +176,99 @@ func ParseBrief(path, text string) (Brief, error) {
 	return b, nil
 }
 
-// Template returns a WIP report for a brief, in the layout of
-// templates/acceptance-report.md.
+// Template returns a WIP report for a brief. Every field of the schema is in
+// it, as a value or as a commented example, with a one-line note, so an agent
+// that has only this file can fill it in. An empty brief gives placeholders.
 func Template(b Brief) string {
 	q := strconv.Quote
-	var y strings.Builder
-	y.WriteString("version: 1\nstatus: WIP\ntask:\n")
-	fmt.Fprintf(&y, "  id: %s\n  title: %s\n", q(b.ID), q(b.Title))
-	if b.Path != "" {
-		fmt.Fprintf(&y, "  brief: %s\n", q(b.Path))
+	id, title := b.ID, b.Title
+	if id == "" {
+		id = "<task ID from the brief>"
 	}
-	y.WriteString("\ncriteria:")
+	if title == "" {
+		title = "<one-line outcome>"
+	}
+	var y strings.Builder
+	line := func(text, note string) {
+		if note == "" {
+			y.WriteString(text + "\n")
+			return
+		}
+		fmt.Fprintf(&y, "%-38s # %s\n", text, note)
+	}
+	y.WriteString("# Fill in every field; the notes say what goes where. 'agent-proof report template' prints this again.\n")
+	line("version: 1", "always 1")
+	line("status: WIP", "DONE, WIP, BLOCKED, QUESTION or TEST_DISPUTE; only the Stop hook sets UNRESOLVED")
+	line("task:", "the brief this report answers")
+	line("  id: "+q(id), "task ID from the brief heading")
+	line("  title: "+q(title), "one-line outcome")
+	if b.Path != "" {
+		line("  brief: "+q(b.Path), "path or link to the brief")
+	}
+	line("# commit: <head commit SHA>", "7 to 40 hex digits; CI requires it for DONE, the local gate does not")
+	y.WriteString("\n")
+	criteria := "criteria:"
 	if len(b.Criteria) == 0 {
-		y.WriteString(" []")
+		criteria += " []"
+	}
+	line(criteria, "one entry per criterion R1, R2, ... of the brief")
+	if len(b.Criteria) == 0 {
+		line("#  - id: R1", "")
+		line("#    text: <the criterion as the brief states it>", "")
+		line("#    tests: [<TestName/subtest>]", "test names as in the code; DONE needs one or more")
+		line("#    evidence: []", "optional: trace, screenshot, cast or kubectl output")
+	}
+	for _, c := range b.Criteria {
+		line("  - id: "+c.ID, "")
+		line("    text: "+q(c.Text), "")
+		line("    tests: []", "test names as in the code: TestName or TestName/subtest; DONE needs one or more")
+		line("#   evidence: []", "optional: trace, screenshot, cast or kubectl output")
 	}
 	y.WriteString("\n")
-	for _, c := range b.Criteria {
-		fmt.Fprintf(&y, "  - id: %s\n    text: %s\n    tests: []\n", c.ID, q(c.Text))
-	}
 	// Plan steps stay comments until the agent reconciles them: a step has
 	// no honest status (done, changed, dropped) before work starts.
-	y.WriteString("\nplan: []\n")
-	for _, p := range b.Plan {
-		fmt.Fprintf(&y, "#  - item: %s\n#    status: done\n#    evidence: \"\"\n", q(p))
+	line("plan: []", "one entry per plan step; DONE needs one or more")
+	if len(b.Plan) == 0 {
+		line("#  - item: <plan step>", "")
+		line("#    status: done", "done, changed or dropped")
+		line(`#    evidence: ""`, "required for done: commit, test or command that shows it")
+		line(`#    reason: ""`, "required for changed and dropped")
 	}
-	y.WriteString("\nremoved: []\nunimplemented: []\ndisputes: []\nquestions: []\ncommands: []\nowner_actions: []\n")
+	for _, p := range b.Plan {
+		line("#  - item: "+q(p), "")
+		line("#    status: done", "done, changed or dropped")
+		line(`#    evidence: ""`, "required for done: commit, test or command that shows it")
+	}
+	y.WriteString("\n")
+	line("removed: []", "every exported symbol, CRD field, CLI flag or chart value that disappears")
+	line("#  - kind: symbol", "symbol, crd-field, cli-flag or chart-value")
+	line("#    name: <package.Name, --flag, ...>", "")
+	line("#    replacement: <new name, or null>", "")
+	line("#    reason: <why>", "required when replacement is null")
+	line("unimplemented: []", "plain strings, one line per item of the brief or plan not done; empty for DONE")
+	line("disputes: []", "TEST_DISPUTE entries; empty for DONE")
+	line("#  - test: <TestName/subtest>", "")
+	line("#    spec: <the line of the brief the test contradicts>", "")
+	line("#    reason: <why both cannot hold>", "")
+	line("#    proposal: <change the test, change the spec, ...>", "")
+	line("questions: []", "QUESTION entries; empty for DONE")
+	line("#  - question: <what is unclear>", "")
+	line("#    options: [<option A>, <option B>]", "two or more")
+	line("#    recommendation: <the option you pick and why>", "")
+	y.WriteString("\n")
+	line("commands: []", "every command you ran to verify the work; DONE needs one or more")
+	line("#  - command: go test ./...", "verbatim; the field is command, not cmd")
+	line("#    exitCode: 0", "a number 0..255; the field is exitCode, not exit")
+	line("#    tests: {passed: 0, failed: 0, skipped: 0}", "numbers from the output; omit for commands that run no tests")
+	y.WriteString("\n")
+	line("needsApproval: []", "findings only the owner can clear, from agent-proof gate")
+	line("#  - id: <finding ID>", "")
+	line("#    rule: <AP-...>", "")
+	line("#    reason: <why the change is needed>", "")
+	line("owner_actions: []", "steps only the owner can take")
+	line("#  - where: <Terminal on the Mac, GitHub settings, ...>", "")
+	line("#    steps: [<exact command or click>]", "")
+	line("#    expect: <what the owner will see>", "")
+	line("# ci: {run: <URL of a CI job of this repository on the head commit>, conclusion: success}", "CI requires it for DONE")
 	return Begin + "\n```yaml\n" + y.String() + "```\n" + End + "\n"
 }

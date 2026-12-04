@@ -40,7 +40,7 @@ func reportValid(in *Input) ([]finding.Finding, error) {
 	if !in.ReportLoaded {
 		return nil, skip("no report source (--pr, --report or a local report)")
 	}
-	fix := "fill templates/acceptance-report.md between the report markers; the gate needs status DONE"
+	fix := "fill the YAML block between the report markers; 'agent-proof report template' prints every field with a note, and the gate needs status DONE"
 	var invalid *report.InvalidError
 	var f finding.Finding
 	switch {

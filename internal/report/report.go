@@ -168,7 +168,10 @@ func Parse(text string) (*Report, error) {
 	js, err := schema.ValidateYAML(schema.AcceptanceReport, []byte(yamlText))
 	if err != nil {
 		if ve, ok := errors.AsType[*schema.ValidationError](err); ok {
-			return nil, &InvalidError{Problems: ve.Problems}
+			// The hints come first: they name the field to write, the
+			// schema's messages only what is wrong.
+			doc, _ := yaml.YAMLToJSON([]byte(yamlText))
+			return nil, &InvalidError{Problems: append(fieldHints(doc), ve.Problems...)}
 		}
 		return nil, &InvalidError{Problems: []string{err.Error()}}
 	}

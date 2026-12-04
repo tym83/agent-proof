@@ -984,7 +984,7 @@ rules:
     status: measured
     incident: research/00 F1 and F2
     evals: []
-    explain: The report is how the owner reviews in ten minutes. Fill templates/acceptance-report.md in the PR body; the gate needs status DONE.
+    explain: The report is how the owner reviews in ten minutes. Fill the report that agent-proof task start writes to .agent-proof/report.md (agent-proof report template prints every field with a note) and publish it to the PR body with agent-proof report push; the gate needs status DONE.
   - id: AP-REPORT-002
     title: Claims match what CI measured
     section: 8

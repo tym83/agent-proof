@@ -156,6 +156,13 @@ command.`,
 			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runSetStatus,
 		},
 		{
+			name: "report template", args: "[<brief>]", summary: "print the acceptance report template with a note on every field",
+			long: `Prints the report that task start writes: every field of the schema, as a
+value or a commented example, with a one-line note. With a brief, the task
+and the criteria come from it. Nothing is written.`,
+			run: runReportTemplate,
+		},
+		{
 			name: "task start", args: "<brief>", summary: "reset the report and the block counter for a new task",
 			long: `Writes a WIP report to .agent-proof/report.md built from the brief (task ID
 and title from the "# Brief <ID>: <outcome>" heading, criteria from "R<n>."
@@ -405,6 +412,25 @@ func runSetStatus(ctx context.Context, e env, o *options, args []string) (int, e
 		return 0, err
 	}
 	fmt.Fprintf(e.stdout, "Report status set to %s.\n", st)
+	return exitClean, nil
+}
+
+func runReportTemplate(_ context.Context, e env, _ *options, args []string) (int, error) {
+	var brief report.Brief
+	switch len(args) {
+	case 0:
+	case 1:
+		data, err := os.ReadFile(args[0])
+		if err != nil {
+			return 0, usagef("read brief: %v", err)
+		}
+		if brief, err = report.ParseBrief(args[0], string(data)); err != nil {
+			return 0, usageError{msg: err.Error()}
+		}
+	default:
+		return 0, usagef("want at most one brief")
+	}
+	fmt.Fprint(e.stdout, report.Template(brief))
 	return exitClean, nil
 }
 
