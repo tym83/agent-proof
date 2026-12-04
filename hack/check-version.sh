@@ -33,7 +33,7 @@ if jq -e '.plugins[] | select(.name == "agent-proof") | has("version")' .claude-
   fail=1
 fi
 
-for wf in acceptance go prose security; do
+for wf in acceptance go prose security ts-site; do
   file=.github/workflows/$wf.yml
   # The `version:` input block: its default is the first `default:` line
   # after the input name, at the input's indentation plus two.
