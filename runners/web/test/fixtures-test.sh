@@ -41,19 +41,21 @@ run() {
 
 rc=$(run clean)
 result="$out/clean/web-result.json"
-[ "$rc" -eq 0 ] || fail "clean: kit exited $rc, want 0 (log: $out/clean.log)"
-[ "$(jq '.summary.failed' "$result")" -eq 0 ] || fail "clean: $(jq -c '[.results[] | select(.status == "fail") | .title]' "$result") failed"
-[ "$(jq '.summary.total' "$result")" -eq 7 ] || fail "clean: want 7 tests, got $(jq '.summary.total' "$result")"
+[[ "$rc" -eq 0 ]] || fail "clean: kit exited $rc, want 0 (log: $out/clean.log)"
+failed=$(jq -c '[.results[] | select(.status == "fail") | .title]' "$result")
+total=$(jq '.summary.total' "$result")
+[[ "$failed" = "[]" ]] || fail "clean: $failed failed"
+[[ "$total" -eq 7 ]] || fail "clean: want 7 tests, got $total"
 
 rc=$(run broken)
 result="$out/broken/web-result.json"
-[ "$rc" -eq 1 ] || fail "broken: kit exited $rc, want 1"
+[[ "$rc" -eq 1 ]] || fail "broken: kit exited $rc, want 1"
 for title in \
   'U-08 axe /broken.html [light]' 'U-08 axe /broken.html [dark]' \
   'U-09 overflow /broken.html [phone-390]' 'U-09 overflow /broken.html [phone-360]' \
   'U-09 console /broken.html' 'U-10 placeholders /broken.html'; do
   status=$(jq -r --arg t "$title" '.results[] | select(.title == $t) | .status' "$result")
-  [ "$status" = fail ] || fail "broken: '$title' is '${status:-missing}', want fail"
+  [[ "$status" = fail ]] || fail "broken: '$title' is '${status:-missing}', want fail"
 done
 # Each defect planted in broken.html must be named in the problems.
 for want in 'image-alt' 'color-contrast' 'horizontal scroll' 'fixture: something broke' \
@@ -65,10 +67,11 @@ done
 
 rc=$(run ignore)
 result="$out/ignore/web-result.json"
-[ "$rc" -eq 0 ] || fail "ignore: kit exited $rc, want 0"
-[ "$(jq '[.results[].ignored[]] | length' "$result")" -ge 3 ] || fail "ignore: want the accepted items under ignored"
+[[ "$rc" -eq 0 ]] || fail "ignore: kit exited $rc, want 0"
+ignored=$(jq '[.results[].ignored[]] | length' "$result")
+[[ "$ignored" -ge 3 ]] || fail "ignore: want the accepted items under ignored, got $ignored"
 
-if [ "$failures" -gt 0 ]; then
+if [[ "$failures" -gt 0 ]]; then
   echo "$failures fixture check(s) failed; reports in $out"
   exit 1
 fi
