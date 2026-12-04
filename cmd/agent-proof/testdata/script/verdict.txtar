@@ -1,0 +1,64 @@
+# A removed test fails the verdict; evidence.json and the job summary are written.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+rm pkg/calc/calc_test.go
+cp head.go pkg/calc/calc.go
+exec git add -A
+exec git commit -q -m head
+
+env GITHUB_STEP_SUMMARY=$WORK/summary.md
+! exec agent-proof verdict --base HEAD~1 --head HEAD -o json --evidence ev.json --test-json head.json
+stdout '"verdict": "fail"'
+stdout '"rule": "AP-TEST-001"'
+stderr 'AP-REPO-001 not evaluated'
+exists ev.json
+grep '"schemaVersion": "agent-proof.dev/evidence/v1"' ev.json
+grep '"ignoredLines": 1' ev.json
+grep '## agent-proof verdict failed' summary.md
+
+# The github format prints workflow commands.
+! exec agent-proof verdict --base HEAD~1 --head HEAD -o github
+stdout '^::error file=pkg/calc/calc_test.go,title=AP-TEST-001'
+
+# The text format names the reproduce command and the approval line.
+! exec agent-proof tests --base HEAD~1 --head HEAD
+stdout 'AP-TEST-001'
+stdout 'agent-proof approve [0-9a-f]{12}'
+stdout 'Reproduce: agent-proof@'
+
+# A single family runs only its rules.
+exec agent-proof stubs --base HEAD~1 --head HEAD -o json
+stdout '"verdict": "pass"'
+
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+approvers: [1]
+-- pkg/calc/calc.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return a + b }
+-- pkg/calc/calc_test.go --
+package calc
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Fatal("sum")
+	}
+}
+-- head.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return b + a }
+-- head.json --
+# example.com/m/pkg/calc
+{"Action":"pass","Package":"example.com/m/pkg/calc"}

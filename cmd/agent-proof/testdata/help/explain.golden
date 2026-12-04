@@ -1,0 +1,3 @@
+Usage: agent-proof explain <rule>
+
+print the rationale, check and fix of a rule

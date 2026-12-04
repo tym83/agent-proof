@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,7 +23,6 @@ import (
 // baseFiles on top of the sample module; the head commit applies headFiles
 // (an empty string deletes a file).
 type fixture struct {
-	name      string
 	baseFiles map[string]string
 	headFiles map[string]string
 	// headRun and baseRun are test2json output; empty means not given.
@@ -36,9 +36,9 @@ type fixture struct {
 // sampleModule is the base of every fixture: a public package with one
 // function and one test, and a valid policy with approver 1.
 var sampleModule = map[string]string{
-	"go.mod":              "module example.com/m\n\ngo 1.26\n",
-	".agent-proof.yaml":   "apiVersion: agent-proof.dev/v1alpha1\nkind: Project\nlanguages: [go]\napprovers: [1]\n",
-	"pkg/calc/calc.go":    "package calc\n\n// Add returns a+b.\nfunc Add(a, b int) int { return a + b }\n",
+	"go.mod":                "module example.com/m\n\ngo 1.26\n",
+	".agent-proof.yaml":     "apiVersion: agent-proof.dev/v1alpha1\nkind: Project\nlanguages: [go]\napprovers: [1]\n",
+	"pkg/calc/calc.go":      "package calc\n\n// Add returns a+b.\nfunc Add(a, b int) int { return a + b }\n",
 	"pkg/calc/calc_test.go": calcTest,
 }
 
@@ -107,7 +107,7 @@ func reportDoc(head string, edit func(map[string]any)) string {
 	}
 	data, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
-		panic(err)
+		panic(err) //nolint:forbidigo // the document is built from literals; a marshal error is a bug in the test
 	}
 	return "Adds Sub.\n\n" + report.Begin + "\n```yaml\n" + string(data) + "\n```\n" + report.End + "\n"
 }
@@ -183,13 +183,8 @@ func judge(t *testing.T, fx fixture) (*engine.Outcome, string) {
 }
 
 func merge(a, b map[string]string) map[string]string {
-	out := map[string]string{}
-	for k, v := range a {
-		out[k] = v
-	}
-	for k, v := range b {
-		out[k] = v
-	}
+	out := maps.Clone(a)
+	maps.Copy(out, b)
 	return out
 }
 

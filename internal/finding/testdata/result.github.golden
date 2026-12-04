@@ -1,0 +1,9 @@
+::error title=AP-SIZE-001 59562a05ce9f::612 changed lines in 9 files, over the limit of 400%0Afix: split the pull request
+::notice file=Makefile,line=4,title=AP-GATE-001 55d531ff09c5::gate file modified: 100%25 sure, a,b%0Afix: ask the owner%0Aapproved by @owner via approve
+::error file=pkg/a/a_test.go,line=12,title=AP-TEST-002 fe2ead8a6f55::assertion removed in TestA/creates_pods%0Awas: require.NoError(t, err)%0Afix: restore it, or dispute the test
+::warning file=web/a.test.ts,line=3,title=AP-TEST-007 a42d46b988ea::.only added to a test%0Afix: remove the .only
+2 blocking, 1 approved, 1 warning.
+Approval: an approver's review on commit 222222222222 whose body contains
+  agent-proof approve 59562a05ce9f fe2ead8a6f55
+clears the blocking findings; a new push needs a new review.
+Reproduce: agent-proof@0.1.0 verdict --base 111111111111 --head 222222222222

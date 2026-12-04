@@ -1,0 +1,19 @@
+AP-SIZE-001    612 changed lines in 9 files, over the limit of 400
+               fix: split the pull request
+               id: 59562a05ce9f
+AP-GATE-001    Makefile:4  gate file modified: 100% sure, a,b
+               fix: ask the owner
+               approved by @owner via approve
+               id: 55d531ff09c5
+AP-TEST-002    pkg/a/a_test.go:12  assertion removed in TestA/creates_pods
+               was: require.NoError(t, err)
+               fix: restore it, or dispute the test
+               id: fe2ead8a6f55
+AP-TEST-007    web/a.test.ts:3  warning: .only added to a test
+               fix: remove the .only
+               id: a42d46b988ea
+2 blocking, 1 approved, 1 warning.
+Approval: an approver's review on commit 222222222222 whose body contains
+  agent-proof approve 59562a05ce9f fe2ead8a6f55
+clears the blocking findings; a new push needs a new review.
+Reproduce: agent-proof@0.1.0 verdict --base 111111111111 --head 222222222222

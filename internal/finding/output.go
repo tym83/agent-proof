@@ -112,14 +112,10 @@ func summary(r Result) string {
 	if c.Errors == 0 && c.Warnings == 0 {
 		b.WriteString("No findings.\n")
 	} else {
-		fmt.Fprintf(&b, "%s, %d approved", plural(c.Errors, "finding"), c.Approved)
-		if c.Warnings > 0 {
-			fmt.Fprintf(&b, ", %s", plural(c.Warnings, "warning"))
-		}
-		b.WriteString(".\n")
+		fmt.Fprintf(&b, "%d blocking, %d approved, %s.\n", c.Blocking, c.Approved, plural(c.Warnings, "warning"))
 	}
 	if ids := blockingIDs(r.Findings); len(ids) > 0 {
-		fmt.Fprintf(&b, "Approval: an approver's review on commit %s whose body contains\n  agent-proof approve %s\nclears them; a new push needs a new review.\n",
+		fmt.Fprintf(&b, "Approval: an approver's review on commit %s whose body contains\n  agent-proof approve %s\nclears the blocking findings; a new push needs a new review.\n",
 			short(r.Head), strings.Join(ids, " "))
 	}
 	if r.Reproduce != "" {

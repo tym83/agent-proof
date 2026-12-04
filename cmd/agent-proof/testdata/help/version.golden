@@ -1,0 +1,7 @@
+Usage: agent-proof version [flags]
+
+print the version, the commit and the rules this binary enforces
+
+Flags:
+  -o format
+        output format: text, json or github (default "text")

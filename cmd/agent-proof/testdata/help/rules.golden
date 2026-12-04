@@ -1,0 +1,7 @@
+Usage: agent-proof rules [flags]
+
+validate the rule registry and list its rules
+
+Flags:
+  -o format
+        output format: text, json or github (default "text")

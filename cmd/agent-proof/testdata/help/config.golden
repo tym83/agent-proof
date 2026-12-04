@@ -1,0 +1,11 @@
+Usage: agent-proof config [flags]
+
+print the effective policy of a revision with the source of each value
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  -o format
+        output format: text, json or github (default "text")
+  --rev revision
+        revision to read the policy from (default "HEAD")

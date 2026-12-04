@@ -231,5 +231,5 @@ func expired(until string, now time.Time) bool {
 	if err != nil {
 		return true
 	}
-	return now.UTC().After(day.Add(24 * time.Hour))
+	return !now.UTC().Before(day.Add(24 * time.Hour))
 }
