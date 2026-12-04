@@ -66,4 +66,14 @@ Whether the visual style reads as current for its kind of site. This axis is tas
 - 3: neutral; neither dated nor current.
 - 5: current without chasing a fashion that will date quickly.
 
-Era markers to name when you see them (approximate dates; taste): heavy skeuomorphic textures (until 2013); long shadows and flat pastel icons (2013–2015); Helvetica Neue Light hero text (2013–2015); stock photos of people pointing at laptops (2008–2016); Montserrat or Poppins geometric headings (2016–2020); flat "blob people" illustrations, Corporate Memphis (2017–2021); neumorphic soft shadows (2020); purple-to-blue gradients with glowing grids or orbs on dark backgrounds (2023–2025); Inter everywhere (2020–2025).
+Era markers to name when you see them (approximate dates; taste):
+
+- heavy skeuomorphic textures (until 2013);
+- long shadows and flat pastel icons (2013–2015);
+- Helvetica Neue Light hero text (2013–2015);
+- stock photos of people pointing at laptops (2008–2016);
+- Montserrat or Poppins geometric headings (2016–2020);
+- flat "blob people" illustrations, Corporate Memphis (2017–2021);
+- neumorphic soft shadows (2020);
+- purple-to-blue gradients with glowing grids or orbs on dark backgrounds (2023–2025);
+- Inter everywhere (2020–2025).

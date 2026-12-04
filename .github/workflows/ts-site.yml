@@ -3,7 +3,10 @@
 # with the WCAG 2.2 AA tags in light and dark theme (U-08), checks horizontal
 # overflow at 390, 360 and 1280 px with screenshots and console errors and
 # failed requests (U-09), placeholder images and text (U-10), and, when the
-# configuration turns it on, screenshot baselines (U-12).
+# configuration turns it on, screenshot baselines (U-12). It also runs the
+# visual design checks of principle 9: layout defects across a width sweep
+# fail (V-01 to V-07), design conventions are reported as signals in the job
+# summary and never fail (V-08 to V-21).
 #
 # The browser job runs in the official Playwright container pinned by digest,
 # the only place where U-12 baselines may be written. It uploads the HTML
