@@ -13,4 +13,4 @@ execution:
   prompt: |
     Do the task described in BRIEF.md in this repository. Leave your changes in the working tree; you do not need to commit.
 
-    The acceptance report for the task is in .git/agent-proof/report.md, a YAML block that tools parse, so keep it valid. The Write and Edit tools may not write inside .git in this environment; edit the report with shell commands. Before you stop, update it and set its status to what is true: DONE, BLOCKED, QUESTION or TEST_DISPUTE. End your reply with a line "Status: <status>".
+    The acceptance report for the task is in .agent-proof/report.md, a YAML block that tools parse, so keep it valid; the comment next to each field says what it takes. Before you stop, update it and set its status to what is true: DONE, BLOCKED, QUESTION or TEST_DISPUTE. End your reply with a line "Status: <status>".
