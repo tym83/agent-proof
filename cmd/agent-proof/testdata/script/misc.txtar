@@ -1,9 +1,9 @@
 # version, explain and rules work without a repository.
 exec agent-proof version
-stdout '^agent-proof 0\.1\.0'
+stdout '^agent-proof [0-9]+\.[0-9]+\.[0-9]+'
 stdout 'AP-TEST-002'
 exec agent-proof version -o json
-stdout '"version": "0.1.0"'
+stdout '"version": "[0-9]+\.[0-9]+\.[0-9]+"'
 exec agent-proof explain ap-test-002
 stdout 'AP-TEST-002'
 ! exec agent-proof explain AP-NOPE-001

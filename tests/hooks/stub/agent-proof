@@ -4,7 +4,7 @@
 echo "$*" >> "${STUB_LOG:-/dev/null}"
 case "$1" in
   version)
-    echo "agent-proof 0.1.0 (stub)"
+    echo "agent-proof ${AP_TEST_VERSION:-0.0.0} (stub)"
     ;;
   protect)
     shift
