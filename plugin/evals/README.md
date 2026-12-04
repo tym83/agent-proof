@@ -40,7 +40,7 @@ git ls-files -z | tar --null -T - -czf - | KUBECONFIG=~/workshop.txt kubectl --c
   bash -lc 'mkdir -p /work/src/evals-build-1 && tar -xzf - -C /work/src/evals-build-1'
 KUBECONFIG=~/workshop.txt kubectl --context admin@workshop -n tenant-agentproof exec -i dev -- bash -lc \
   'cd /work/src/evals-build-1 && export PATH=/usr/local/go/bin:$PATH GOTOOLCHAIN=auto GOCACHE=/work/cache/go-build GOMODCACHE=/work/cache/gomod GOFLAGS=-p=2 &&
-   CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.version=0.2.0" -o ap-darwin ./cmd/agent-proof &&
+   CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags "-X main.version=0.3.0" -o ap-darwin ./cmd/agent-proof &&
    CGO_ENABLED=0 go build -trimpath -o ap-linux ./cmd/agent-proof'
 KUBECONFIG=~/workshop.txt kubectl --context admin@workshop -n tenant-agentproof exec -i dev -- bash -lc \
   'gzip -9c /work/src/evals-build-1/ap-darwin | base64 -w0' | base64 -d | gunzip > plugin/evals/bin/agent-proof
