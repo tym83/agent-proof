@@ -1,0 +1,141 @@
+# Reusable workflow: Vale with the agent-proof English style on the Markdown
+# files a pull request changes (all matching files on other events).
+#
+# The style comes from the agent-proof release named by `version`, as an
+# attested archive. A repository with its own .vale.ini keeps it; the style is
+# then available under the StylesPath printed in the log.
+name: agent-proof prose
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: agent-proof release whose Vale style is used.
+        type: string
+        required: false
+        default: "0.1.0"
+      paths:
+        description: Space-separated git pathspecs of files to check.
+        type: string
+        required: false
+        default: "*.md"
+      vale-version:
+        description: Vale version.
+        type: string
+        required: false
+        default: v3.29.0
+      fail-level:
+        description: Lowest Vale alert level that fails the job (suggestion, warning or error).
+        type: string
+        required: false
+        default: error
+      styles-path:
+        description: >-
+          Directory in the repository that already holds styles/AgentProof
+          (used by agent-proof itself before its first release). Empty
+          downloads the style from the release.
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  vale:
+    name: vale
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Install Vale
+        env:
+          VALE_VERSION: ${{ inputs.vale-version }}
+        run: go install "github.com/errata-ai/vale/v3/cmd/vale@$VALE_VERSION"
+
+      - name: Get the agent-proof style
+        id: style
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          STYLES_PATH: ${{ inputs.styles-path }}
+        run: |
+          set -euo pipefail
+          if [ -n "$STYLES_PATH" ]; then
+            [ -d "$STYLES_PATH/AgentProof" ] || { echo "::error title=agent-proof::$STYLES_PATH/AgentProof does not exist"; exit 2; }
+            echo "styles=$(realpath "$STYLES_PATH")" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=agent-proof::input 'version' must be a release version such as 0.1.0, got '$VERSION'"
+            exit 2
+          fi
+          dir="$RUNNER_TEMP/agent-proof-configs"
+          asset="agent-proof-configs_${VERSION}.tar.gz"
+          mkdir -p "$dir"
+          gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+          gh attestation verify "$dir/$asset" \
+            --repo tym83/agent-proof \
+            --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$VERSION" \
+            --deny-self-hosted-runners
+          tar -xzf "$dir/$asset" -C "$dir"
+          echo "styles=$dir/styles" >> "$GITHUB_OUTPUT"
+
+      - name: Run Vale on changed files
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PATHS: ${{ inputs.paths }}
+          STYLES: ${{ steps.style.outputs.styles }}
+          FAIL_LEVEL: ${{ inputs.fail-level }}
+        run: |
+          set -euo pipefail
+          read -ra specs <<< "$PATHS"
+          if [ -n "$BASE_SHA" ]; then
+            merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+            mapfile -t files < <(git diff --name-only --diff-filter=AMR "$merge_base" "$HEAD_SHA" -- "${specs[@]}")
+          else
+            mapfile -t files < <(git ls-files -- "${specs[@]}")
+          fi
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No matching files changed."
+            exit 0
+          fi
+          config=.vale.ini
+          if [ ! -f "$config" ]; then
+            config="$RUNNER_TEMP/agent-proof.vale.ini"
+            printf 'StylesPath = %s\nMinAlertLevel = suggestion\n\n[*.md]\nBasedOnStyles = AgentProof\n' "$STYLES" > "$config"
+          fi
+          echo "Vale config: $config (agent-proof styles at $STYLES)"
+          vale="$(go env GOPATH)/bin/vale"
+          set +e
+          "$vale" --config "$config" --output JSON "${files[@]}" > "$RUNNER_TEMP/vale.json"
+          rc=$?
+          set -e
+          if [ "$rc" -gt 1 ]; then
+            echo "::error title=agent-proof::Vale failed to run (exit $rc)"
+            cat "$RUNNER_TEMP/vale.json"
+            exit 3
+          fi
+          # Annotations: suggestion -> notice, warning -> warning, error -> error.
+          jq -r 'to_entries[] | .key as $f | .value[] |
+            (if .Severity == "error" then "error" elif .Severity == "warning" then "warning" else "notice" end) as $lvl |
+            "::\($lvl) file=\($f),line=\(.Line),col=\(.Span[0]),title=\(.Check)::\(.Message)"' "$RUNNER_TEMP/vale.json"
+          failing=$(jq --arg level "$FAIL_LEVEL" '
+            {"suggestion": 0, "warning": 1, "error": 2} as $rank |
+            [to_entries[].value[] | select($rank[.Severity] >= $rank[$level])] | length' "$RUNNER_TEMP/vale.json")
+          total=$(jq '[to_entries[].value[]] | length' "$RUNNER_TEMP/vale.json")
+          echo "Vale: $total alerts in ${#files[@]} files; $failing at level $FAIL_LEVEL or above."
+          [ "$failing" -eq 0 ]

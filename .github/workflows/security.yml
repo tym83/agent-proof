@@ -1,0 +1,194 @@
+# Reusable workflow: security checks for any repository.
+#
+#   zizmor        GitHub Actions audit (blocking)
+#   gitleaks      secrets in the commits of the pull request, or the whole
+#                 history on other events
+#   govulncheck   reachable known vulnerabilities, when go.mod exists
+#   osv-scanner   known vulnerabilities in lockfiles
+#
+# Tools are installed with `go install <module>@<version>`, so the Go
+# checksum database verifies them.
+name: agent-proof security
+
+on:
+  workflow_call:
+    inputs:
+      go-version:
+        description: Go version used to install the tools (and to run govulncheck when there is no go.mod).
+        type: string
+        required: false
+        default: stable
+      zizmor-version:
+        description: zizmor version.
+        type: string
+        required: false
+        default: 1.33.1
+      zizmor-config:
+        description: >-
+          Path to a zizmor config in the repository. Empty: zizmor.yml or
+          .github/zizmor.yml when present, else configs/actions/zizmor.yml of
+          the agent-proof release named by `version` (every action pinned to a
+          full SHA, Dependabot cooldown of seven days).
+        type: string
+        required: false
+        default: ""
+      version:
+        description: agent-proof release whose zizmor config is used when the repository has none.
+        type: string
+        required: false
+        default: "0.1.0"
+      osv-scanner:
+        description: Run osv-scanner on lockfiles.
+        type: boolean
+        required: false
+        default: true
+
+permissions: {}
+
+jobs:
+  zizmor:
+    name: zizmor
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Choose the zizmor config
+        id: config
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIZMOR_CONFIG: ${{ inputs.zizmor-config }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ZIZMOR_CONFIG" ]; then
+            [ -f "$ZIZMOR_CONFIG" ] || { echo "::error title=agent-proof::zizmor-config '$ZIZMOR_CONFIG' does not exist"; exit 2; }
+            echo "path=$ZIZMOR_CONFIG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for f in zizmor.yml .github/zizmor.yml; do
+            if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; exit 0; fi
+          done
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=agent-proof::input 'version' must be a release version such as 0.1.0, got '$VERSION'"
+            exit 2
+          fi
+          dir="$RUNNER_TEMP/agent-proof-configs"
+          asset="agent-proof-configs_${VERSION}.tar.gz"
+          mkdir -p "$dir"
+          gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+          gh attestation verify "$dir/$asset" \
+            --repo tym83/agent-proof \
+            --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$VERSION" \
+            --deny-self-hosted-runners
+          tar -xzf "$dir/$asset" -C "$dir"
+          echo "path=$dir/configs/actions/zizmor.yml" >> "$GITHUB_OUTPUT"
+
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        with:
+          version: ${{ inputs.zizmor-version }}
+          inputs: .
+          config: ${{ steps.config.outputs.path }}
+          persona: regular
+          advanced-security: false
+          online-audits: false
+
+  gitleaks:
+    name: gitleaks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
+
+      - name: Scan for secrets
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          gitleaks="$(go env GOPATH)/bin/gitleaks"
+          if [ -n "$BASE_SHA" ]; then
+            range="$(git merge-base "$BASE_SHA" "$HEAD_SHA")..$HEAD_SHA"
+            echo "Scanning commits $range"
+            "$gitleaks" git --redact --no-banner --log-opts="$range" .
+          else
+            "$gitleaks" git --redact --no-banner .
+          fi
+
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find go.mod
+        id: gomod
+        run: |
+          if [ -f go.mod ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ steps.gomod.outputs.present == 'true' }}
+        with:
+          go-version-file: go.mod
+
+      - name: Run govulncheck
+        if: ${{ steps.gomod.outputs.present == 'true' }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
+
+      - name: No Go module
+        if: ${{ steps.gomod.outputs.present != 'true' }}
+        run: echo "No go.mod in the repository root; govulncheck is not applicable."
+
+  osv-scanner:
+    name: osv-scanner
+    if: ${{ inputs.osv-scanner }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          cache: false
+
+      - name: Scan lockfiles
+        run: |
+          set -uo pipefail
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+          "$(go env GOPATH)/bin/osv-scanner" scan source --recursive .
+          rc=$?
+          # 128: no lockfiles or manifests were found, which is not a finding.
+          if [ "$rc" -eq 128 ]; then
+            echo "No lockfiles found; nothing to scan."
+            exit 0
+          fi
+          exit "$rc"

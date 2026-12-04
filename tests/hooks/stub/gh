@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Fake gh for the hook tests: never reaches the network.
+echo "gh $*" >> "${STUB_LOG:-/dev/null}"
+echo "stub gh: not logged in to any GitHub hosts" >&2
+exit 1

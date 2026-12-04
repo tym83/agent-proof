@@ -1,0 +1,153 @@
+# Release of agent-proof on a version tag.
+#
+# Builds the CLI for linux and darwin on amd64 and arm64 with the version
+# stamped in, writes an SBOM per binary, packs configs/ and styles/ into one
+# archive, attests build provenance for every asset (SLSA, keyless through
+# GitHub's OIDC token) and publishes them on the release. Consumers verify the
+# assets with:
+#
+#   gh attestation verify <file> --repo tym83/agent-proof \
+#     --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+#     --source-ref refs/tags/v<version>
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: check version
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: VERSION, tag and plugin version agree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: hack/check-version.sh "$TAG"
+
+  build:
+    name: build and attest
+    needs: [check]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # OIDC token for keyless signing of the provenance
+      attestations: write # store the provenance attestations
+    steps:
+      # Egress is audited, not blocked, until the first release's audit log
+      # gives the exact list of endpoints to allow.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build the CLI
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          mkdir -p dist
+          go mod verify
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os=${target%/*}
+            arch=${target#*/}
+            out="dist/agent-proof_${version}_${os}_${arch}"
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -mod=readonly -trimpath \
+              -ldflags "-s -w -X main.version=$version -X main.commit=$COMMIT" \
+              -o "$out" ./cmd/agent-proof
+          done
+          ./dist/agent-proof_"${version}"_linux_amd64 version
+
+      - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        id: syft
+        with:
+          syft-version: v1.57.2
+
+      - name: Write SBOMs and pack configs
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          for bin in dist/agent-proof_"${version}"_*; do
+            "$SYFT" scan "file:$bin" -o "spdx-json=$bin.spdx.json"
+          done
+          tar -czf "dist/agent-proof-configs_${version}.tar.gz" configs styles
+          (cd dist && sha256sum -- * > checksums.txt)
+          cat dist/checksums.txt
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/agent-proof_*
+            dist/agent-proof-configs_*.tar.gz
+            dist/checksums.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: publish release
+    needs: [build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the release and upload its assets
+      attestations: read # verify the provenance before publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist
+
+      - name: Verify the provenance before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          for f in dist/agent-proof_*_linux_amd64 dist/agent-proof-configs_*.tar.gz; do
+            gh attestation verify "$f" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/release.yml" \
+              --source-ref "refs/tags/$TAG" --deny-self-hosted-runners
+          done
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$REPO" --verify-tag --draft \
+            --title "$TAG" --generate-notes
+          gh release upload "$TAG" --repo "$REPO" dist/*
+          gh release edit "$TAG" --repo "$REPO" --draft=false

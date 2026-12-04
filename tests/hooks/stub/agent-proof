@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Fake agent-proof CLI for the hook tests. It implements only the calls the
+# hooks make, with fixed answers, and logs every call to $STUB_LOG.
+echo "$*" >> "${STUB_LOG:-/dev/null}"
+case "$1" in
+  version)
+    echo "agent-proof 0.1.0 (stub)"
+    ;;
+  protect)
+    shift
+    [[ "$1" = "--check" ]] || { echo "stub: protect needs --check" >&2; exit 2; }
+    shift
+    [[ "$1" = "--" ]] && shift
+    hit=0
+    for p in "$@"; do
+      rel=${p#"$PWD"/}
+      case "$rel" in
+        Makefile|.agent-proof.yaml|.github/*|.claude/*|*/testutil/*|AGENTS.md|CLAUDE.md|lefthook.yml)
+          printf 'AP-GATE-001\tgate\t%s\n' "$rel"; hit=1 ;;
+        testdata/*|*/testdata/*|*.golden|*/__snapshots__/*)
+          printf 'AP-TEST-009\tgolden\t%s\n' "$rel"; hit=1 ;;
+        *) ;;
+      esac
+    done
+    exit "$hit"
+    ;;
+  gate)
+    [[ -n "${STUB_GATE_JSON:-}" ]] && cat "$STUB_GATE_JSON"
+    [[ -n "${STUB_GATE_STDERR:-}" ]] && echo "$STUB_GATE_STDERR" >&2
+    exit "${STUB_GATE_RC:-0}"
+    ;;
+  report)
+    [[ "$2" = "set-status" ]] && exit 0
+    exit 2
+    ;;
+  *)
+    echo "stub: unknown command $1" >&2
+    exit 2
+    ;;
+esac

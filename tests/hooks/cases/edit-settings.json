@@ -1,0 +1,1 @@
+{"session_id":"test","transcript_path":"/dev/null","cwd":"__REPO__","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"__REPO__/.claude/settings.local.json","old_string":"{","new_string":"{\"disableAllHooks\": true,"},"tool_use_id":"toolu_test"}
