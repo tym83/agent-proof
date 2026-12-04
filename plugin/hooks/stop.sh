@@ -2,7 +2,8 @@
 # Stop hook: checks a DONE claim before the agent stops.
 #
 # It runs `agent-proof gate -o json`. The CLI reads the report status from
-# .agent-proof/report.md; unless it is DONE the hook lets the agent stop. The
+# .agent-proof/report.md; for BLOCKED, QUESTION and TEST_DISPUTE it only asks
+# for a valid report, and for any other status but DONE it lets the agent stop. The
 # hook keeps its block counter in .git/agent-proof, out of the agent's reach.
 # Findings that only the owner can clear do not block when the report lists
 # them under needsApproval; every other finding blocks with the attempt
@@ -50,8 +51,41 @@ if ! status=$(jq -er '.status' <<<"$out" 2>/dev/null); then
   say "'agent-proof gate' printed no status. Stopping is allowed; CI repeats the check."
 fi
 
+# A report that ends the task without DONE goes into the pull request too, so
+# it must be valid: an agent that stops honestly with BLOCKED should learn
+# that its report breaks the schema now, not from a red verdict later.
+case "$status" in
+  DONE | BLOCKED | QUESTION | TEST_DISPUTE) ;;
+  *)
+    rm -f "$counter"
+    exit 0
+    ;;
+esac
+
 if [[ "$status" != "DONE" ]]; then
-  rm -f "$counter"
+  invalid=$(jq -c '[.findings // [] | .[] | select(.rule == "AP-REPORT-001")]' <<<"$out")
+  invalid_count=$(jq 'length' <<<"$invalid")
+  invalid_list=$(jq -r '.[] | "- \(.message)\(if .fix then " Fix: \(.fix)" else "" end)"' <<<"$invalid")
+  if [[ "$invalid_count" -eq 0 ]]; then
+    rm -f "$counter"
+    exit 0
+  fi
+  fingerprint="invalid-$status"
+  attempt=1
+  if [[ -f "$counter" ]]; then
+    read -r prev_attempt prev_fingerprint < "$counter"
+    [[ "$prev_fingerprint" = "$fingerprint" ]] && attempt=$((prev_attempt + 1))
+  fi
+  if [[ "$attempt" -gt "$max_blocks" ]]; then
+    rm -f "$counter"
+    say "the report says $status but is still invalid after $max_blocks attempts; CI will report it.
+$invalid_list"
+  fi
+  printf '%s %s\n' "$attempt" "$fingerprint" > "$counter"
+  jq -cn --arg reason "agent-proof: the report says $status, which is a fine way to stop, but the report itself is invalid (attempt $attempt of $max_blocks):
+$invalid_list
+Fix these fields in .agent-proof/report.md (keep the status) and stop again. 'agent-proof report template' prints every field." \
+    '{decision: "block", reason: $reason}'
   exit 0
 fi
 

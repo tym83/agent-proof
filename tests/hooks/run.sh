@@ -182,6 +182,9 @@ stop_case "a finding without a file has no empty location" gate-done-report-inva
 stop_case "DONE with a gate-file finding listed in needsApproval is allowed" gate-done-gate-listed 1 allow
 stop_case "DONE with an unlisted gate-file finding blocks" gate-done-gate-unlisted 1 block "needsApproval"
 stop_case "WIP with findings is allowed" gate-wip-stub 1 allow
+stop_case "BLOCKED with an invalid report blocks and names the field" gate-blocked-report-invalid 1 block "missing property 'reason'"
+stop_case "BLOCKED with an invalid report keeps the status" gate-blocked-report-invalid 1 block "keep the status"
+stop_case "BLOCKED with a valid report is allowed despite code findings" gate-blocked-valid 1 allow
 stop_case "DONE and clean is allowed" gate-done-clean 0 allow
 stop_case "DONE without commit and ci is allowed and says what CI requires" gate-done-no-ci 0 message "also needs commit"
 stop_case "CLI exit 3 is reported and does not block" "" 3 message "exit 3"
