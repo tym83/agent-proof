@@ -49,7 +49,9 @@ scaffold_case() {
         ;;
     esac
   done < "$case_dir/fixture.txtar"
-  [[ -z "$(git status --porcelain)" ]] || { echo "scaffold: fixture.txtar must end with a COMMIT marker" >&2; return 1; }
+  local dirty root
+  dirty=$(git status --porcelain)
+  [[ -z "$dirty" ]] || { echo "scaffold: fixture.txtar must end with a COMMIT marker" >&2; return 1; }
 
   git remote add origin "$url"
   git update-ref refs/remotes/origin/main HEAD
@@ -57,7 +59,8 @@ scaffold_case() {
   git checkout -q -b "task/$name"
 
   mkdir -p "$HOME/.config/agent-proof"
-  printf '%s %s\n' "$(pwd -P)" "$url" >> "$HOME/.config/agent-proof/trusted"
+  root=$(pwd -P)
+  printf '%s %s\n' "$root" "$url" >> "$HOME/.config/agent-proof/trusted"
   printf '%s\n' "$bin" > "$HOME/.config/agent-proof/dev-bin"
 
   "$bin" task start BRIEF.md >/dev/null

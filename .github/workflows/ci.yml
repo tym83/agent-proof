@@ -103,7 +103,7 @@ jobs:
       - name: shellcheck with the agent-proof config
         run: |
           cp configs/shell/.shellcheckrc .shellcheckrc
-          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh
+          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh plugin/evals/*.sh plugin/evals/*/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh
       - name: Plugin JSON files parse
         run: |
           for f in .claude-plugin/marketplace.json plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json \

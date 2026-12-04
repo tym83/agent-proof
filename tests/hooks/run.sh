@@ -281,8 +281,9 @@ if selected "$name"; then
   run_hook session-start.sh session-start
   context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
   message=$(field .systemMessage)
+  link=$(readlink "$CLAUDE_PLUGIN_DATA/path/agent-proof") || link=""
   if [[ "$RC" -eq 0 ]] && [[ "$context" == *"is active"* ]] && [[ "$message" == *"dev binary is named"* ]] &&
-     ! grep -q '^gh ' "$STUB_LOG" 2>/dev/null && [[ "$(readlink "$CLAUDE_PLUGIN_DATA/path/agent-proof")" = "$AGENT_PROOF_DEV_BIN" ]]; then
+     ! grep -q '^gh ' "$STUB_LOG" 2>/dev/null && [[ "$link" = "$AGENT_PROOF_DEV_BIN" ]]; then
     ok "$name"
   else
     not_ok "$name" "expected context, a dev-binary message, no download and a link to the dev binary"
