@@ -32,8 +32,8 @@ The plugin gives the same feedback earlier, on the agent's own machine, so that 
 Install the CLI from a release and check its provenance:
 
 ```bash
-gh release download v0.1.0 --repo tym83/agent-proof --pattern 'agent-proof_0.1.0_darwin_arm64'
-gh attestation verify agent-proof_0.1.0_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.1.1 --repo tym83/agent-proof --pattern 'agent-proof_0.1.1_darwin_arm64'
+gh attestation verify agent-proof_0.1.1_darwin_arm64 --repo tym83/agent-proof
 ```
 
 In the repository you want to protect, run `agent-proof init`. It writes `.agent-proof.yaml`, a caller workflow and CODEOWNERS lines for the gate files, and prints the repository ruleset to apply. That ruleset makes `agent-proof / verdict` a required check, requires code-owner review for gate files and dismisses stale approvals. Until the ruleset exists, every verdict reports `AP-REPO-001`.

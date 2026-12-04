@@ -154,6 +154,9 @@ func testExists(in *Input, names map[string]bool, ref string) (bool, error) {
 	if top, _, ok := strings.Cut(name, "/"); ok && names[top+"/*"] {
 		return true, nil
 	}
+	if in.HeadRun != nil && in.HeadRun.ExecutedAnywhere(name) {
+		return true, nil
+	}
 	file, _, _ := strings.Cut(ref, ":")
 	file = strings.TrimSpace(file)
 	if strings.Contains(file, "/") || strings.Contains(file, ".") {
