@@ -1,0 +1,11 @@
+# Impersonal officialese from Russian ("было принято решение", "планируется") (textbook 11.4).
+extends: substitution
+message: "Name the actor: write %[1]s instead of '%[2]s'."
+level: warning
+ignorecase: true
+swap:
+  it was decided: we decided
+  it is planned: we plan
+  it is supposed that: we expect
+  it is assumed that: we assume
+  is performed by: (rewrite with the actor as subject)

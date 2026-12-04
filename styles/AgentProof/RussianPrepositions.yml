@@ -1,0 +1,16 @@
+# Prepositions carried over from Russian (textbook 11.6).
+extends: substitution
+message: "Write %[1]s, not '%[2]s'."
+level: warning
+ignorecase: true
+action:
+  name: replace
+swap:
+  depend(?:s|ed|ing)? from: depends on
+  consist(?:s|ed|ing)? from: consists of
+  according with: according to
+  different with: different from
+  similar with: similar to
+  discuss(?:es|ed|ing)? about: discuss
+  explain(?:s|ed)? me: explain to me
+  arriv(?:e|es|ed) to: arrive at|arrive in

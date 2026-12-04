@@ -1,0 +1,38 @@
+# Calques of Russian phrases (textbook 11.2, 11.4, 11.8).
+extends: substitution
+message: "'%[2]s' is a calque from Russian; write %[1]s."
+level: warning
+ignorecase: true
+action:
+  name: replace
+swap:
+  make(?:s|ing)? (?:a|the) conclusion: draw a conclusion|conclude
+  made (?:a|the) conclusion: drew a conclusion|concluded
+  accept(?:s|ed|ing)? (?:a|the) decision: make a decision|decide
+  pa(?:y|ys|id|ying) attention on: pay attention to
+  turn(?:s|ed)? (?:our |your |their )?attention to: note
+  in the frames? of: as part of
+  on the current moment: now|currently
+  at the current moment: now|currently
+  in whole: overall|in general
+  give(?:s)? (?:a|the) possibility: let|enable
+  gave (?:a|the) possibility: let|enabled
+  many informations: a lot of information
+  informations: information
+  softwares: software
+  equipments: equipment
+  hardwares: hardware
+  what concerns: as for|regarding
+  firstly: first
+  secondly: second
+  thirdly: third
+  we want to share with you: (start with the content)
+  we would like to share with you: (start with the content)
+  dear colleagues: (delete in a blog post)
+  according to documentation: according to the documentation
+  in the production: in production
+  on the conference: at the conference
+  in the Internet: on the Internet
+  at the GitHub: on GitHub
+  on the picture: in the picture
+  on the screenshot: in the screenshot

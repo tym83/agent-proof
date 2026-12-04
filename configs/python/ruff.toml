@@ -1,0 +1,31 @@
+# agent-proof ruff configuration for small Python scripts (research/02-clean-code.md, PY1-PY2).
+# extend-select keeps ruff's defaults and adds to them; pin the ruff version per repository.
+target-version = "py312"
+line-length = 100
+
+[lint]
+extend-select = [
+  "B",     # bugbear: mutable defaults, loop-variable capture and similar bugs
+  "UP",    # pyupgrade: syntax of the target Python version
+  "SIM",   # simplifications, including redundant conditions on impossible states
+  "RUF",   # ruff-specific rules; RUF100 reports unused `# noqa`
+  "BLE",   # blind `except Exception`
+  "S110",  # `try`/`except`/`pass` that swallows an error
+  "TRY",   # exception handling: raise from, no bare re-raise in a new message
+  "ERA",   # commented-out code
+  "ARG",   # unused arguments
+  "C90",   # McCabe complexity, limit below
+  "PL",    # pylint rules
+  "PTH",   # pathlib instead of os.path
+  "ANN",   # type annotations on every function
+  "PGH004", # `# noqa` must name the rule it suppresses (G12)
+]
+ignore = [
+  "PLR2004", # magic-value comparison: noisy in short scripts
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[format]
+quote-style = "double"

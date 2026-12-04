@@ -1,0 +1,15 @@
+# Headings in sentence case, not Title Case (textbook 9.1, chapter 10).
+# Three capitalized words in a row is the signal; command names, CamelCase types
+# and single proper nouns in a heading do not trigger it.
+extends: existence
+message: "Use sentence case in headings: '%s' looks like Title Case."
+level: warning
+scope: heading
+nonword: true
+tokens:
+  - '\b[A-Z][a-z]+(?: [A-Z][a-z]+){2,}\b'
+exceptions:
+  - Argo CD
+  - Cloud Native Computing Foundation
+  - Google Cloud Platform
+  - Visual Studio Code

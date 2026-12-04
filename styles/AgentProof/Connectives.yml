@@ -1,0 +1,8 @@
+# Heavy connectives at the start of a sentence (textbook 4.5).
+extends: existence
+message: "Start without '%s': use 'and' or 'also', or let the order of sentences carry the logic."
+level: suggestion
+ignorecase: false
+scope: sentence
+raw:
+  - '^(?:Additionally|Furthermore|Moreover),?'

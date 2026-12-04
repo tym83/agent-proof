@@ -1,0 +1,8 @@
+# Russian puts a comma before every subordinate clause; English does not (textbook 11.7).
+extends: existence
+message: "Remove the comma in '%s': English has no comma before a 'that' clause."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:think|thinks|believe|believes|know|knows|see|hope|expect|mean|said|say|says|decided|noticed|found), that\b'

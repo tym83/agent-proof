@@ -1,0 +1,14 @@
+# A "Conclusion" or "Key takeaways" section that repeats the article (textbook 6.5).
+# A plain "Summary" is not flagged: design docs and pull requests open with one.
+extends: existence
+message: "Drop the '%s' section: end on the last paragraph that adds something."
+level: warning
+scope: heading
+ignorecase: true
+tokens:
+  - conclusion
+  - in summary
+  - key takeaways
+  - final thoughts
+  - wrapping up
+  - tl;dr
