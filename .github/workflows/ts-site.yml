@@ -35,7 +35,7 @@ on:
         description: agent-proof release whose site kit (runners/web) is used.
         type: string
         required: false
-        default: "0.1.0"
+        default: "0.1.1"
       kit-path:
         description: >-
           Directory in the repository that already holds the site kit (used by
