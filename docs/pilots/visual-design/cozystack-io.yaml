@@ -1,0 +1,7 @@
+# Visual design pilot on https://cozystack.io (read-only): home, docs, blog.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: https://cozystack.io
+routes: [/, /docs/, /blog/]
+themes: [light]
+checks: {axe: false, console: false, placeholders: false}

@@ -1,0 +1,13 @@
+# The visual defects fixture with an ignore entry: the accepted wrap moves to
+# "ignored" and the V-05 test passes; the other defects still fail.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /visual-defects.html
+themes: [light]
+checks: {axe: false, layout: false, console: false, placeholders: false, conventions: false}
+ignore:
+  - rule: V-05
+    match: Explore the platform
+    reason: The fixture wraps this button on purpose to test the ignore list.

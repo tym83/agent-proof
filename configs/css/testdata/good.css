@@ -1,0 +1,22 @@
+/* The same intent written with tokens, logical properties and flow layout. */
+.nav-link {
+  margin-block-start: var(--space-3);
+  color: var(--color-text-muted);
+  z-index: var(--z-sticky);
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--space-4);
+}
+
+.card {
+  font-size: var(--font-size-sm);
+  line-height: 1.333;
+}
+
+.title {
+  color: currentcolor;
+  padding-inline-start: var(--space-4);
+}

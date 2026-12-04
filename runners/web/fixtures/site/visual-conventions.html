@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visual conventions fixture</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; font: 16px/1.5 Verdana, sans-serif; color: #333333; background: #ffffff; }
+    section { margin: 0; }
+    /* V-08: spacing off any 4-based scale. */
+    .off { padding: 5px 7px 13px 19px; margin: 0 0 9px; }
+    /* V-10: two blocks at x=40 and two at x=42. */
+    .a { padding: 0 40px; }
+    .near { padding: 0 42px; }
+    /* V-09: one item of the row has its own margin. */
+    .row { display: flex; padding: 0 40px; }
+    .item { width: 48px; height: 24px; margin-right: 16px; background: #eeeeee; }
+    .item.odd { margin-right: 26px; }
+    /* V-11: many sizes, weights and families. */
+    .t11 { font-size: 11px; } .t12 { font-size: 12px; font-weight: 300; } .t13 { font-size: 13px; font-family: Georgia, serif; }
+    .t14 { font-size: 14px; font-weight: 500; } .t15 { font-size: 15px; font-family: "Trebuchet MS", sans-serif; }
+    .t17 { font-size: 17px; font-weight: 600; } .t18 { font-size: 18px; font-weight: 800; } .t21 { font-size: 21px; }
+    /* V-12: a measure far above 90 characters, and tight leading. */
+    .wide { padding: 0 40px; }
+    .tight { line-height: 1.1; padding: 0 40px; }
+    /* V-13: two h2 styles. */
+    h2.alt { font-size: 32px; font-weight: 500; }
+    /* V-14: the heading sits closer to the block above than to its own text. */
+    .loose { margin: 8px 0 40px; }
+    .sec2 { margin-top: 0; padding: 0 40px; }
+    .sec2 p { margin: 0 0 60px; }
+    .sec2 p.flat { margin: 0; }
+    /* V-15: near-duplicate text colours. */
+    .grey2 { color: #343434; }
+    /* V-16: the accent fills a large banner that is not an action. */
+    .btn { background: #0b57d0; color: #ffffff; border: 0; padding: 8px 16px; font: inherit; }
+    .banner { height: 300px; background: #0b57d0; color: #ffffff; }
+    /* V-18: a second element as large as the h1. */
+    h1, .big-lead { font-size: 40px; margin: 0; }
+    /* V-19: cards of one row differ in height. */
+    .cards { display: flex; align-items: flex-start; gap: 16px; padding: 0 40px; }
+    .card { width: 160px; background: #f4f4f4; }
+    .media { display: flex; gap: 16px; padding: 0 40px; }
+    .media img { object-fit: cover; }
+    .spacer { height: 1200px; }
+  </style>
+</head>
+<body>
+  <section class="a">
+    <h1>Conventions</h1>
+    <p class="big-lead">Large lead</p>
+    <button class="btn">Start</button> <button class="btn">Buy</button>
+  </section>
+  <div class="banner">A promotional banner in the accent colour</div>
+  <section class="near">
+    <h2>Near miss</h2>
+    <p>This block starts two pixels to the right of the one above.</p>
+  </section>
+  <div class="row"><div class="item"></div><div class="item odd"></div><div class="item"></div><div class="item"></div></div>
+  <div class="off">Off-scale spacing one</div>
+  <div class="off">Off-scale spacing two</div>
+  <div class="off">Off-scale spacing three</div>
+  <p class="t11 a">eleven</p><p class="t12 a">twelve</p><p class="t13 a">thirteen</p><p class="t14 a">fourteen</p>
+  <p class="t15 a">fifteen</p><p class="t17 a">seventeen</p><p class="t18 a">eighteen</p><p class="t21 a">twenty-one</p>
+  <p class="wide">This paragraph is set across the full width of a desktop window, so each of its lines holds far more characters than a reader can follow comfortably from the end of one line to the start of the next, which is the reason why a measure limit exists in every typographic handbook.</p>
+  <p class="tight">This paragraph has a line height of 1.1, which is tight for body text; the lines crowd each other and the eye loses its place when it returns to the start of the next line on a narrow screen.</p>
+  <h2 class="alt a">Second style</h2>
+  <h2 class="a">Ready to talk<br>today</h2>
+  <section class="sec2">
+    <p class="flat">Before the heading.</p>
+    <h3 class="loose">Loose heading</h3>
+    <p>After the heading.</p>
+  </section>
+  <section class="sec2">
+    <p class="grey2">A second section, too close to the first one.</p>
+  </section>
+  <div class="a" role="toolbar" aria-label="Icons">
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="#333333" stroke-width="1.5"/></svg>
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="8" fill="none" stroke="#333333" stroke-width="2"/></svg>
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="20" height="20" fill="#333333"/></svg>
+    <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" fill="#333333"/></svg>
+  </div>
+  <div class="cards">
+    <div class="card">Short card</div>
+    <div class="card">A card with a much longer text that wraps onto several lines and makes it taller</div>
+  </div>
+  <div class="media">
+    <img src="photo.png" alt="Wide" width="200" height="100">
+    <img src="photo.png" alt="Square" width="100" height="100">
+    <img src="photo.png" alt="Three by two" width="150" height="100">
+    <img src="photo.png" alt="Portrait" width="75" height="100">
+  </div>
+  <div class="spacer"></div>
+  <section class="a"><button class="btn" data-primary>Book a call</button></section>
+</body>
+</html>

@@ -9,9 +9,10 @@ The framework grew out of two months of daily work with Claude Code and Codex on
 - `cmd/agent-proof`: the CLI that evaluates the rules, writes `evidence.json`, annotations and the job summary, and works as a fast local gate for the Stop hook.
 - `.github/workflows/`: reusable workflows. `acceptance.yml` gives the verdict, `go.yml` lints and tests Go and runs the base revision of new tests, `security.yml` runs zizmor, gitleaks, govulncheck and osv-scanner, `prose.yml` runs Vale on English documents, and `ts-site.yml` runs the site check in the Playwright container.
 - `plugin/`: a Claude Code plugin. It adds a PreToolUse guard against edits to gate files and bypass commands, a Stop hook that checks a `DONE` claim before the agent stops, skills for the acceptance report, design docs and role review, and eight reviewer agents.
-- `runners/web/`: the site check, a Playwright kit that checks every route of a website for accessibility, phone layout, console errors and unfinished content.
+- `runners/web/`: the site check, a Playwright kit that checks every route of a website for accessibility, phone layout, console errors, unfinished content and visual design: layout defects fail the check, design conventions are reported as signals.
+- `runners/art-director/`: the advisory art-director judgement, which compares screenshots of a page with recognised products of its kind, axis by axis, in both orders and several runs.
 - `runners/persona/` and `personas/`: persona walkthroughs, in which an agent uses a site as one person would, and six example persona briefs.
-- `principles/`: eight principles (design, code, user experience, tests, live-cluster scenarios, security, load and benchmarks, acceptance) with 124 rules, in English and Russian.
+- `principles/`: nine principles (design, code, user experience, tests, live-cluster scenarios, security, load and benchmarks, acceptance, visual design) with 148 rules, in English and Russian.
 - `rules.yaml`: the registry that links every rule to its check, its status and the incident that motivated it.
 - `templates/` and `schemas/`: the brief, the acceptance report, the design doc, the ADR and the threat model, plus JSON Schemas for the report, the evidence, the findings and the policy.
 - `configs/` and `styles/`: linter configs for Go, TypeScript, Python, shell, YAML, Helm and GitHub Actions, and the AgentProof Vale style for English prose.

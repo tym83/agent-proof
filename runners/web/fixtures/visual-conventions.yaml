@@ -1,0 +1,9 @@
+# The visual conventions fixture: every convention test of principle 9
+# (V-08 to V-21) records a signal, and no test fails.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /visual-conventions.html
+themes: [light]
+checks: {axe: false, layout: false, console: false, placeholders: false, layoutDefects: false}

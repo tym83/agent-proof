@@ -5,7 +5,7 @@ kind: WebCheck
 baseURL: http://127.0.0.1:8765
 routes:
   - /broken.html
-checks: {axe: false, layout: false, placeholders: false}
+checks: {axe: false, layout: false, placeholders: false, layoutDefects: false, conventions: false}
 ignore:
   - rule: U-09
     route: /broken.html

@@ -185,7 +185,7 @@ $ echo $?
 
 ### Rules and findings
 
-`rules.yaml` lists every rule: `id`, `title`, `section` (1–8), `layer` (`ci`, `hook`, `template`, `prose`), `check` (CLI command or external tool and rule), `status` (`measured`, `unmeasured`), `incident` (link to the real case it prevents), `evals` (case IDs), `explain` (rationale and fix). Principles reference rule IDs; `agent-proof explain AP-TEST-002` prints the entry. `agent-proof rules` validates the registry in the framework's own CI.
+`rules.yaml` lists every rule: `id`, `title`, `section` (1–9), `class` (optional: `defect`, `convention`, `judgement`, `process`; principle 9), `layer` (`ci`, `hook`, `template`, `prose`), `check` (CLI command or external tool and rule), `status` (`measured`, `unmeasured`), `incident` (link to the real case it prevents), `evals` (case IDs), `explain` (rationale and fix). Principles reference rule IDs; `agent-proof explain AP-TEST-002` prints the entry. `agent-proof rules` validates the registry in the framework's own CI.
 
 v0.1 rules enforced by the CLI:
 

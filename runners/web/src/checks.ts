@@ -130,7 +130,7 @@ const PLACEHOLDER_TEXT = [/lorem ipsum/i, /coming soon/i];
 
 // scrollThrough scrolls to the bottom in screen-sized steps so that lazy
 // images start loading, then returns to the top.
-async function scrollThrough(page: Page): Promise<void> {
+export async function scrollThrough(page: Page): Promise<void> {
   await page.evaluate(async () => {
     for (let i = 0; i < 60; i++) {
       const before = window.scrollY;

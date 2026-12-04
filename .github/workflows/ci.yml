@@ -104,7 +104,7 @@ jobs:
         run: |
           cp configs/shell/.shellcheckrc .shellcheckrc
           shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh \
-            runners/web/test/*.sh runners/persona/run.sh runners/persona/test/*.sh runners/persona/test/stub/*
+            runners/web/test/*.sh configs/css/test.sh runners/art-director/run.sh runners/art-director/test/*.sh runners/art-director/test/stub/* runners/persona/run.sh runners/persona/test/*.sh runners/persona/test/stub/*
       - name: Plugin JSON files parse
         run: |
           for f in .claude-plugin/marketplace.json plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json \
@@ -166,6 +166,38 @@ jobs:
         run: |
           go build -o "$RUNNER_TEMP/agent-proof" ./cmd/agent-proof
           AGENT_PROOF="$RUNNER_TEMP/agent-proof" runners/persona/test/run-test.sh
+
+  art-director-runner:
+    name: art-director runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The runner's preinstalled Node and jq are enough; the runner has no
+      # dependencies.
+      - name: Aggregation rules
+        run: node --test runners/art-director/test/*.test.mjs
+      - name: run.sh with a stub claude
+        run: runners/art-director/test/run-test.sh
+
+  stylelint-config:
+    name: stylelint config
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The config reports bad.css and passes good.css
+        run: |
+          npm ci --prefix configs/css --no-audit --no-fund
+          STYLELINT_DIR=configs/css configs/css/test.sh
 
   site-kit:
     name: site kit fixtures
