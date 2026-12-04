@@ -18,7 +18,7 @@ on:
         description: Space-separated git pathspecs of files to check.
         type: string
         required: false
-        default: "*.md"
+        default: "*.md :(exclude)*.ru.md"
       vale-version:
         description: Vale version.
         type: string
@@ -116,7 +116,7 @@ jobs:
           config=.vale.ini
           if [ ! -f "$config" ]; then
             config="$RUNNER_TEMP/agent-proof.vale.ini"
-            printf 'StylesPath = %s\nMinAlertLevel = suggestion\n\n[*.md]\nBasedOnStyles = AgentProof\n' "$STYLES" > "$config"
+            printf 'StylesPath = %s\nMinAlertLevel = suggestion\n\n[*.md]\nBasedOnStyles = AgentProof\n\n[*.ru.md]\nBasedOnStyles =\n' "$STYLES" > "$config"
           fi
           echo "Vale config: $config (agent-proof styles at $STYLES)"
           vale="$(go env GOPATH)/bin/vale"

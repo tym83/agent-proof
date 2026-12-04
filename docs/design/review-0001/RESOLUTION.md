@@ -32,7 +32,7 @@ Decision:
 4. **No gate on SubagentStop.** Reviewer subagents are read-only and do not produce acceptance reports.
 5. **The block message is short and actionable**: rule ID, file:line, the next action, the attempt counter and the way out ("set status BLOCKED and explain").
 6. **Hooks run only in trusted repositories.** A repository must contain `.agent-proof.yaml` and be listed in the user's trust file (`~/.config/agent-proof/trusted`), which the owner edits. Clones of external PRs (the review-pr skill) are never trusted, so hooks never run their `make` targets.
-7. **Fail-closed is implemented, not asserted.** PreToolUse hooks are declared with `"onFailure": "block"` (Claude Code 2.1.295 or later), so a missing binary, a crash, an invalid output or a timeout blocks the action; the plugin refuses to load its guard on older versions. The hook timeout is set explicitly. This applies to the PreToolUse guard; the Stop hook is allowed to fail open on infrastructure errors (exit code 3 from the CLI), because CI repeats the check.
+7. **Fail-closed is implemented, not asserted.** PreToolUse hooks are declared with `"onFailure": "block"` (Claude Code 2.1.295 or later), so a missing binary, a crash, an invalid output or a timeout blocks the action; the plugin refuses to load its guard on older versions. The hook timeout is set explicitly. This applies to the PreToolUse guard; the Stop hook may fail open on infrastructure errors (exit code 3 from the CLI), because CI repeats the check.
 8. **The acceptance report is never committed.** It lives in the PR body between markers, and locally in `.agent-proof/report.md` (git-ignored), so its SHA always refers to HEAD.
 
 ## C. Evidence was agent prose

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Tests for plugin/skills/role-review/scripts/merge-findings.sh on recorded
-# reviewer outputs in tests/hooks/merge/.
+# reviewer outputs in tests/hooks/testdata/merge/.
 set -o pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 script="$here/../../plugin/skills/role-review/scripts/merge-findings.sh"
-dir="$here/merge"
+dir="$here/testdata/merge"
 fail=0
 
 out=$("${HOOK_BASH:-bash}" "$script" --root "$dir/repo" "$dir/security.json" "$dir/maintainer.json") || { echo "FAIL  merge exited $?"; exit 1; }
