@@ -142,6 +142,6 @@ CI читает `.agent-proof.yaml` из базового коммита. Есл
 
 ## Что почитать
 
-- [research/07-ai-agent-acceptance.md, раздел Synthesis](../../research/07-ai-agent-acceptance.md#synthesis): проверяемые правила, трёхслойный протокол приёмки, шаблон задания и метод оценки правил.
-- [research/00-own-practices.md, F1, F2, F3 и F7](../../research/00-own-practices.md#recurring-failures-of-agents-and-the-owners-corrections).
+- [research/07-ai-agent-acceptance.md, раздел Synthesis](../research/07-ai-agent-acceptance.md#synthesis): проверяемые правила, трёхслойный протокол приёмки, шаблон задания и метод оценки правил.
+- рабочие заметки владельца, F1, F2, F3 и F7.
 - `docs/design/0001-agent-proof.md`, разделы «Trust model» и «Rules and findings».

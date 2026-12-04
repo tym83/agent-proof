@@ -90,5 +90,5 @@ Enforced by: review.
 
 ## Further reading
 
-- [research/05-live-cluster-chaos-load.md, Synthesis](../../research/05-live-cluster-chaos-load.md#synthesis) and the proposed scenario format.
-- [research/00-own-practices.md, P1, P2 and P9](../../research/00-own-practices.md#p1-field-test-suite-with-a-binding-test-plan-competitors-and-machine-readable-results-kuberoot-полевые-испытания).
+- [research/05-live-cluster-chaos-load.md, Synthesis](../research/05-live-cluster-chaos-load.md#synthesis) and the proposed scenario format.
+- the owner's practice notes, P1, P2 and P9.

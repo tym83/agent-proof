@@ -114,5 +114,5 @@ Enforced by: `helm lint --strict`, `kubeconform -strict`, render-twice diff (`co
 
 ## Further reading
 
-- [research/02-clean-code.md, Synthesis](../../research/02-clean-code.md#synthesis): the full rule set per language, the recommended golangci-lint config and the AI-slop detection matrix.
-- [research/00-own-practices.md, F3 and F4](../../research/00-own-practices.md#f3-simplified-substitute-instead-of-the-designed-mechanism-disabling-instead-of-replacing).
+- [research/02-clean-code.md, Synthesis](../research/02-clean-code.md#synthesis): the full rule set per language, the recommended golangci-lint config and the AI-slop detection matrix.
+- the owner's practice notes, F3 and F4.

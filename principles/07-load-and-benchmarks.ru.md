@@ -74,5 +74,5 @@
 
 ## Что почитать
 
-- [research/05-live-cluster-chaos-load.md, раздел Synthesis, правила 16–27](../../research/05-live-cluster-chaos-load.md#synthesis) и раздел бенчмарков в формате сценария.
-- [research/00-own-practices.md, P1](../../research/00-own-practices.md#p1-field-test-suite-with-a-binding-test-plan-competitors-and-machine-readable-results-kuberoot-полевые-испытания): правила полевых испытаний kuberoot о потолке генератора, повторениях и ячейках без замера.
+- [research/05-live-cluster-chaos-load.md, раздел Synthesis, правила 16–27](../research/05-live-cluster-chaos-load.md#synthesis) и раздел бенчмарков в формате сценария.
+- рабочие заметки владельца, P1: правила полевых испытаний kuberoot о потолке генератора, повторениях и ячейках без замера.

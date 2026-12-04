@@ -126,6 +126,6 @@ Enforced by: review against the tables in research/04.
 
 ## Further reading
 
-- [research/04-testing-pyramid.md, Synthesis](../../research/04-testing-pyramid.md#synthesis), including completeness criteria per project type and the rules for AI-written tests.
-- [research/07-ai-agent-acceptance.md, S1 rules 5–8 and 20](../../research/07-ai-agent-acceptance.md#s1-rules-checkable).
-- [research/00-own-practices.md, F9 and P7](../../research/00-own-practices.md#f9-disabledred-tests-and-merge-shortcuts).
+- [research/04-testing-pyramid.md, Synthesis](../research/04-testing-pyramid.md#synthesis), including completeness criteria per project type and the rules for AI-written tests.
+- [research/07-ai-agent-acceptance.md, S1 rules 5–8 and 20](../research/07-ai-agent-acceptance.md#s1-rules-checkable).
+- the owner's practice notes, F9 and P7.

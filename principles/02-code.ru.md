@@ -114,5 +114,5 @@
 
 ## Что почитать
 
-- [research/02-clean-code.md, раздел Synthesis](../../research/02-clean-code.md#synthesis): полный набор правил по языкам, рекомендуемый конфиг golangci-lint и таблица обнаружения типичного нейросетевого мусора.
-- [research/00-own-practices.md, F3 и F4](../../research/00-own-practices.md#f3-simplified-substitute-instead-of-the-designed-mechanism-disabling-instead-of-replacing).
+- [research/02-clean-code.md, раздел Synthesis](../research/02-clean-code.md#synthesis): полный набор правил по языкам, рекомендуемый конфиг golangci-lint и таблица обнаружения типичного нейросетевого мусора.
+- рабочие заметки владельца, F3 и F4.

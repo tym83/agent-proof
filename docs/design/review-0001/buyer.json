@@ -35,7 +35,7 @@
       "severity": "major",
       "section": "Goals / Rollout plan",
       "claim": "v0.1 covers a minority of a 15-repo portfolio: ts-site is v0.2, and Hugo sites and Python repos fit none of the five project types, so the 'one config + one workflow' goal is unreachable for them.",
-      "evidence": "0001-agent-proof.md:34 Goal 3 lists five types incl. \"Vite/TS site\" and \"docs/article repo\"; 0001-agent-proof.md:227 \"v0.2.0: ... `ts-site` workflow\"; 0001-agent-proof.md:40 excludes languages \"outside our stack\". Real repos: /Users/tym83/projects/aenix-site/aenix.io/hugo.yaml and /Users/tym83/projects/cozystack-website/website/hugo.yaml (Hugo), /Users/tym83/projects/claude-dashboard/server.py (Python service, no package manifest).",
+      "evidence": "0001-agent-proof.md:34 Goal 3 lists five types incl. \"Vite/TS site\" and \"docs/article repo\"; 0001-agent-proof.md:227 \"v0.2.0: ... `ts-site` workflow\"; 0001-agent-proof.md:40 excludes languages \"outside our stack\". Real repos: ~/projects/aenix-site/aenix.io/hugo.yaml and ~/projects/cozystack-website/website/hugo.yaml (Hugo), ~/projects/claude-dashboard/server.py (Python service, no package manifest).",
       "suggested_change": "Inventory the ~15 target repos by type in the doc and decide per repo: covered in v0.1, v0.2, or generic. Add a `generic` type (tamper, stubs, size, deps, security, evidence without language-specific test jobs) to v0.1 so every repo gets the acceptance gate on day one; treat Hugo sites as `docs` plus a site build.",
       "suggested_check": "A table in the doc mapping each repo to a type; CI runs the generic workflow on a Python fixture repo and a Hugo fixture repo."
     },
@@ -44,7 +44,7 @@
       "severity": "major",
       "section": "Reusable workflows / Test plan (pilot)",
       "claim": "The go-operator workflow assumes Make targets and test suites that the pilot repo does not have, and the doc does not say how it coexists with the repo's existing CI.",
-      "evidence": "0001-agent-proof.md:155 \"envtest, generated-code drift (`make generate manifests && git diff --exit-code`)\"; 0001-agent-proof.md:144 \"runs `make verify`\". /Users/tym83/projects/kuberoot-dev/kubepkg/Makefile defines only generate, test, build, crds-for-group, chart-crds, docs, screenshots (no `verify`, no `manifests`); no envtest usage in the repo; /Users/tym83/projects/kuberoot-dev/kubepkg/.github/workflows/ci.yaml already runs fmt, vet, test, helm lint and an 8-way kind e2e matrix.",
+      "evidence": "0001-agent-proof.md:155 \"envtest, generated-code drift (`make generate manifests && git diff --exit-code`)\"; 0001-agent-proof.md:144 \"runs `make verify`\". kuberoot-dev/kubepkg/Makefile defines only generate, test, build, crds-for-group, chart-crds, docs, screenshots (no `verify`, no `manifests`); no envtest usage in the repo; kuberoot-dev/kubepkg/.github/workflows/ci.yaml already runs fmt, vet, test, helm lint and an 8-way kind e2e matrix.",
       "suggested_change": "Make the workflow commands overridable inputs (generate command, test command, envtest on/off), define the public input list (it is named as API at :173 but never specified), and add to the pilot a migration step that states which existing ci.yaml jobs are replaced and which stay.",
       "suggested_check": "The kubepkg pilot PR passes with a ≤30-line diff (quality attribute 5) without adding Make targets solely for agent-proof, or the doc states the required targets as a documented prerequisite."
     },
@@ -53,7 +53,7 @@
       "severity": "major",
       "section": "Quality attributes / Risks",
       "claim": "The false-positive budget cannot be measured as written: the sample is larger than kubepkg's PR history, and 'unjustified' has no judge. Several patterns are inherently noisy, and the only documented escape is a per-rule disable.",
-      "evidence": "0001-agent-proof.md:184 \"on kubepkg's last 50 merged PRs, unjustified false positives ≤ 2\"; kubepkg history has 43 'Merge pull request' commits (git log in /Users/tym83/projects/kuberoot-dev/kubepkg). 0001-agent-proof.md:132 \"literals in production code equal to test expectations\"; 0001-agent-proof.md:134 \"added `TODO`/`FIXME`\"; 0001-agent-proof.md:200 \"per-rule `disable` with a mandatory reason\".",
+      "evidence": "0001-agent-proof.md:184 \"on kubepkg's last 50 merged PRs, unjustified false positives ≤ 2\"; kubepkg history has 43 'Merge pull request' commits (git log in kuberoot-dev/kubepkg). 0001-agent-proof.md:132 \"literals in production code equal to test expectations\"; 0001-agent-proof.md:134 \"added `TODO`/`FIXME`\"; 0001-agent-proof.md:200 \"per-rule `disable` with a mandatory reason\".",
       "suggested_change": "Measure FP across several repos (kubepkg + kuberoot + one more) with a fixed N that exists. Define who labels each finding as true or false and record the labels in a file. Specify per-finding inline suppression (e.g. `agent-proof:allow <rule> <reason>`) usable without an acceptance report, so humans are not pushed to rule-level disable. Ship the noisiest patterns as warn-only in v0.1.",
       "suggested_check": "A committed fp-audit.jsonl with one labelled row per finding over N≥40 PRs per pilot repo; CI fails if the ratio exceeds the budget."
     },

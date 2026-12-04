@@ -126,6 +126,6 @@ CRD, deepcopy, RBAC, документация CLI и `values.schema.json` пер
 
 ## Что почитать
 
-- [research/04-testing-pyramid.md, раздел Synthesis](../../research/04-testing-pyramid.md#synthesis), включая критерии полноты для каждого типа проекта и правила для тестов, написанных нейросетью.
-- [research/07-ai-agent-acceptance.md, S1, правила 5–8 и 20](../../research/07-ai-agent-acceptance.md#s1-rules-checkable).
-- [research/00-own-practices.md, F9 и P7](../../research/00-own-practices.md#f9-disabledred-tests-and-merge-shortcuts).
+- [research/04-testing-pyramid.md, раздел Synthesis](../research/04-testing-pyramid.md#synthesis), включая критерии полноты для каждого типа проекта и правила для тестов, написанных нейросетью.
+- [research/07-ai-agent-acceptance.md, S1, правила 5–8 и 20](../research/07-ai-agent-acceptance.md#s1-rules-checkable).
+- рабочие заметки владельца, F9 и P7.

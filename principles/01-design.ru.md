@@ -102,5 +102,5 @@
 
 ## Что почитать
 
-- [research/01-design-architecture.md, раздел Synthesis](../../research/01-design-architecture.md#synthesis), включая шаблон дизайн-документа и чек-лист ревью.
-- [research/00-own-practices.md, P3](../../research/00-own-practices.md#p3-design--n-role-reviewers--resolution--control-pass--implementation-aenix-enterprise-platform) и F3.
+- [research/01-design-architecture.md, раздел Synthesis](../research/01-design-architecture.md#synthesis), включая шаблон дизайн-документа и чек-лист ревью.
+- рабочие заметки владельца, P3 и F3.

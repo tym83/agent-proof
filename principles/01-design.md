@@ -102,5 +102,5 @@ Enforced by: plan reconciliation in the acceptance report (`AP-REPORT-001`); des
 
 ## Further reading
 
-- [research/01-design-architecture.md, Synthesis](../../research/01-design-architecture.md#synthesis), including the design-doc template and review checklist.
-- [research/00-own-practices.md, P3](../../research/00-own-practices.md#p3-design--n-role-reviewers--resolution--control-pass--implementation-aenix-enterprise-platform) and F3.
+- [research/01-design-architecture.md, Synthesis](../research/01-design-architecture.md#synthesis), including the design-doc template and review checklist.
+- the owner's practice notes, P3 and F3.

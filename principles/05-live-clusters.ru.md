@@ -90,5 +90,5 @@
 
 ## Что почитать
 
-- [research/05-live-cluster-chaos-load.md, раздел Synthesis](../../research/05-live-cluster-chaos-load.md#synthesis) и предложенный формат сценария.
-- [research/00-own-practices.md, P1, P2 и P9](../../research/00-own-practices.md#p1-field-test-suite-with-a-binding-test-plan-competitors-and-machine-readable-results-kuberoot-полевые-испытания).
+- [research/05-live-cluster-chaos-load.md, раздел Synthesis](../research/05-live-cluster-chaos-load.md#synthesis) и предложенный формат сценария.
+- рабочие заметки владельца, P1, P2 и P9.

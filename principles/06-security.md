@@ -92,5 +92,5 @@ Enforced by: review; `templates/brief.md` (environment section).
 
 ## Further reading
 
-- [research/06-security.md, Synthesis](../../research/06-security.md#synthesis): the CI baseline, checkable rules, the threat-model template, the multi-tenant pentest checklist and the rules for agents.
-- [research/00-own-practices.md, P5 and P6](../../research/00-own-practices.md#p5-fail-closed-push-guard-for-an-autonomous-agent-drift-evolver).
+- [research/06-security.md, Synthesis](../research/06-security.md#synthesis): the CI baseline, checkable rules, the threat-model template, the multi-tenant pentest checklist and the rules for agents.
+- the owner's practice notes, P5 and P6.

@@ -92,5 +92,5 @@ Lock-файлы закоммичены, и CI устанавливает тол�
 
 ## Что почитать
 
-- [research/06-security.md, раздел Synthesis](../../research/06-security.md#synthesis): базовая защита CI, проверяемые правила, шаблон модели угроз, чек-лист пентеста многопользовательской изоляции и правила для агентов.
-- [research/00-own-practices.md, P5 и P6](../../research/00-own-practices.md#p5-fail-closed-push-guard-for-an-autonomous-agent-drift-evolver).
+- [research/06-security.md, раздел Synthesis](../research/06-security.md#synthesis): базовая защита CI, проверяемые правила, шаблон модели угроз, чек-лист пентеста многопользовательской изоляции и правила для агентов.
+- рабочие заметки владельца, P5 и P6.

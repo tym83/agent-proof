@@ -142,6 +142,6 @@ Enforced by: `agent-proof rules` (framework CI).
 
 ## Further reading
 
-- [research/07-ai-agent-acceptance.md, Synthesis](../../research/07-ai-agent-acceptance.md#synthesis): the checkable rules, the three-layer acceptance protocol, the brief template and the method for evaluating rules.
-- [research/00-own-practices.md, F1, F2, F3 and F7](../../research/00-own-practices.md#recurring-failures-of-agents-and-the-owners-corrections).
+- [research/07-ai-agent-acceptance.md, Synthesis](../research/07-ai-agent-acceptance.md#synthesis): the checkable rules, the three-layer acceptance protocol, the brief template and the method for evaluating rules.
+- the owner's practice notes, F1, F2, F3 and F7.
 - `docs/design/0001-agent-proof.md`, sections "Trust model" and "Rules and findings".

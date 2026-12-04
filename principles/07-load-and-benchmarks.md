@@ -74,5 +74,5 @@ Enforced by: review; baseline comparison job where a repository has nightly benc
 
 ## Further reading
 
-- [research/05-live-cluster-chaos-load.md, Synthesis rules 16–27](../../research/05-live-cluster-chaos-load.md#synthesis) and the benchmark block of the scenario format.
-- [research/00-own-practices.md, P1](../../research/00-own-practices.md#p1-field-test-suite-with-a-binding-test-plan-competitors-and-machine-readable-results-kuberoot-полевые-испытания): the kuberoot field-test rules on generator ceilings, repetitions and unsupported cells.
+- [research/05-live-cluster-chaos-load.md, Synthesis rules 16–27](../research/05-live-cluster-chaos-load.md#synthesis) and the benchmark block of the scenario format.
+- the owner's practice notes, P1: the kuberoot field-test rules on generator ceilings, repetitions and unsupported cells.
