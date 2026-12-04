@@ -1,0 +1,60 @@
+# Without an enforcement field the policy is strict: findings fail the
+# verdict with error annotations.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+rm pkg/calc/calc_test.go
+exec git add -A
+exec git commit -q -m head
+
+env GITHUB_STEP_SUMMARY=$WORK/summary.md
+! exec agent-proof verdict --base HEAD~1 --head HEAD -o github --evidence ev.json
+stdout '^::error file=pkg/calc/calc_test.go,title=AP-TEST-001'
+! stdout 'advisory mode'
+grep '"enforcement": "strict"' ev.json
+! grep 'advisory' summary.md
+exec head -n 1 summary.md
+stdout '^## agent-proof verdict failed$'
+exec agent-proof config
+stdout 'enforcement +"strict"'
+stdout 'from built-in default'
+
+# A pull request cannot switch its own repository to advisory: the base
+# policy judges it, and the switch is an AP-GATE-002 finding.
+exec git checkout -q -b loosen main
+cp advisory.yaml .agent-proof.yaml
+exec git commit -q -am advisory
+! exec agent-proof verdict --base main~1 --head HEAD -o github
+stdout '^::error file=pkg/calc/calc_test.go,title=AP-TEST-001'
+stdout '^::error file=.agent-proof.yaml.*title=AP-GATE-002'
+stdout 'enforcement changed from strict to advisory'
+! stdout 'advisory mode'
+
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+approvers: [1]
+-- advisory.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+approvers: [1]
+-- pkg/calc/calc.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return a + b }
+-- pkg/calc/calc_test.go --
+package calc
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Fatal("sum")
+	}
+}

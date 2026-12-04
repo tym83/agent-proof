@@ -38,6 +38,8 @@ type Evidence struct {
 	Counts        finding.Counts    `json:"counts"`
 	// Verdict is "pass" when no finding blocks, otherwise "fail".
 	Verdict string `json:"verdict"`
+	// Enforcement is the mode of the base policy: strict or advisory.
+	Enforcement string `json:"enforcement,omitempty"`
 	// Notes are diagnostics: unparsable files, stale approvals.
 	Notes []string `json:"notes,omitempty"`
 }

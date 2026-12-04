@@ -40,7 +40,14 @@ type Result struct {
 	Verdict string `json:"verdict"`
 	// Reproduce is the command line that repeats this run.
 	Reproduce string `json:"reproduce"`
+	// Advisory is set by the verdict under an advisory policy: the findings
+	// and the verdict are the same, but nothing blocks, so GitHub
+	// annotations are warnings and the run exits 0.
+	Advisory bool `json:"advisory,omitempty"`
 }
+
+// AdvisoryLine opens every output of an advisory verdict.
+const AdvisoryLine = "advisory mode: findings do not block"
 
 // NewResult fills the counts and the verdict.
 func NewResult(version, command, base, head string, fs []Finding, reproduce string) Result {
@@ -108,6 +115,9 @@ func text(r Result) string {
 
 func summary(r Result) string {
 	var b strings.Builder
+	if r.Advisory {
+		b.WriteString(AdvisoryLine + ".\n")
+	}
 	c := r.Counts
 	if c.Errors == 0 && c.Warnings == 0 {
 		b.WriteString("No findings.\n")
@@ -131,7 +141,7 @@ func github(r Result) string {
 		switch {
 		case f.Approval != nil:
 			level = "notice"
-		case f.Severity == Warning:
+		case f.Severity == Warning, r.Advisory:
 			level = "warning"
 		}
 		var props []string

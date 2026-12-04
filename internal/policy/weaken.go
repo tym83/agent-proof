@@ -18,9 +18,17 @@ type Weakening struct {
 // Weakenings compares the base policy with the head policy and returns every
 // change that lets more through: a rule disabled or its disable extended, an
 // exclude added, a gate-file pattern removed, a limit raised, an approver
-// added, the verify command changed, or a language removed.
+// added, the verify command changed, or a language removed. A change of the
+// enforcement mode is reported in both directions: strict to advisory lets
+// findings through, and advisory to strict is still the owner's decision.
 func Weakenings(base, head Config) []Weakening {
 	var out []Weakening
+	if b, h := base.EnforcementMode(), head.EnforcementMode(); b != h {
+		out = append(out, Weakening{
+			Key: "enforcement", Value: h,
+			Message: fmt.Sprintf("enforcement changed from %s to %s", b, h),
+		})
+	}
 	for _, d := range head.Disable {
 		if !slices.Contains(base.Disable, d) {
 			out = append(out, Weakening{

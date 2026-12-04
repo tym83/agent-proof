@@ -1,0 +1,95 @@
+# Under enforcement: advisory in the base policy, the verdict evaluates every
+# rule and reports the findings, but exits 0, prints warning annotations and
+# leaves AP-REPO-001 unevaluated.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+rm pkg/calc/calc_test.go
+cp head.go pkg/calc/calc.go
+exec git add -A
+exec git commit -q -m head
+
+env GITHUB_STEP_SUMMARY=$WORK/summary.md
+exec agent-proof verdict --base HEAD~1 --head HEAD -o json --evidence ev.json --test-json head.json
+stdout '"verdict": "fail"'
+stdout '"advisory": true'
+stdout '"rule": "AP-TEST-001"'
+stderr 'AP-REPO-001 not evaluated: the base policy sets enforcement: advisory'
+grep '"enforcement": "advisory"' ev.json
+grep '"rule": "AP-REPO-001"' ev.json
+grep 'the base policy sets enforcement: advisory' ev.json
+exec head -n 1 summary.md
+stdout '^advisory mode: findings do not block$'
+grep 'AP-TEST-001' summary.md
+
+# The github format turns errors into warnings and still lists the findings.
+exec agent-proof verdict --base HEAD~1 --head HEAD -o github
+stdout '^::warning file=pkg/calc/calc_test.go,title=AP-TEST-001'
+! stdout '^::error'
+stdout '^advisory mode: findings do not block\.$'
+
+# The text format opens the summary with the same line.
+exec agent-proof verdict --base HEAD~1 --head HEAD
+stdout 'AP-TEST-001'
+stdout '^advisory mode: findings do not block\.$'
+
+# A usage error still exits 2.
+! exec agent-proof verdict --base no-such-rev --head HEAD
+stderr 'no-such-rev'
+
+# Single-family commands and the local gate do not change with the mode: the
+# Stop hook still blocks on the same findings.
+! exec agent-proof tests --base HEAD~1 --head HEAD
+stdout 'AP-TEST-001'
+! exec agent-proof gate --base HEAD~1 -o json
+stdout '"rule": "AP-TEST-001"'
+
+# config shows the mode and where it comes from.
+exec agent-proof config
+stdout 'enforcement +"advisory"'
+
+# Switching an advisory repository to strict is still a policy finding for
+# the owner; it is reported, as a warning, by the advisory base.
+exec git checkout -q -b tighten HEAD~1
+cp strict.yaml .agent-proof.yaml
+exec git commit -q -am strict
+exec agent-proof verdict --base main~1 --head HEAD -o github
+stdout '^::warning file=.agent-proof.yaml.*title=AP-GATE-002'
+stdout 'enforcement changed from advisory to strict'
+
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+approvers: [1]
+-- strict.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: strict
+approvers: [1]
+-- pkg/calc/calc.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return a + b }
+-- pkg/calc/calc_test.go --
+package calc
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Fatal("sum")
+	}
+}
+-- head.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return b + a }
+-- head.json --
+{"Action":"pass","Package":"example.com/m/pkg/calc"}

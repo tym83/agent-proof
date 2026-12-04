@@ -31,6 +31,7 @@ type options struct {
 	reportFile, evidence, repo, apiURL string
 	pr                                 int
 	fix, check, force, noReport        bool
+	advisory                           bool
 	rev, codeowner, ref                string
 	approvers                          approverList
 	webResult, personas, emitTests     string
@@ -93,13 +94,18 @@ func commands() []command {
 .github/workflows/agent-proof.yml and CODEOWNERS entries for the gate files.
 Existing policy and workflow files are kept unless --force is given. The
 branch ruleset that makes the gate binding is printed with the gh command
-that applies it; init never changes repository settings itself.`,
+that applies it; init never changes repository settings itself.
+
+--advisory writes enforcement: advisory into the policy: the verdict reports
+findings as warnings and exits 0, and no ruleset is expected, so none is
+printed. The plugin's local gate and Stop hook work the same in both modes.`,
 			flags: func(fs *flag.FlagSet, o *options) {
 				dirFlag(fs, o)
 				fs.Var(&o.approvers, "approver", "numeric GitHub user `ID` allowed to approve findings; repeat or separate with commas")
 				fs.StringVar(&o.codeowner, "codeowner", "", "`@login` or @org/team that owns the gate files in CODEOWNERS")
 				fs.StringVar(&o.ref, "ref", "", "agent-proof commit `SHA` the caller workflow pins; default: the commit of this binary")
 				fs.BoolVar(&o.force, "force", false, "overwrite an existing policy and workflow")
+				fs.BoolVar(&o.advisory, "advisory", false, "write enforcement: advisory: findings are reported but never fail the verdict")
 			}, run: runInit,
 		},
 		{
@@ -112,7 +118,13 @@ the job summary puts the report's claims next to what CI measured.
 
 --no-report measures the code rules over history: it skips the AP-REPORT
 rules, lists them as not evaluated in the output and in evidence.json, and
-refuses --pr and --report, so the gate on a pull request cannot use it.`,
+refuses --pr and --report, so the gate on a pull request cannot use it.
+
+When the base policy sets enforcement: advisory, the verdict evaluates every
+rule as usual but exits 0 when it finds findings, prints them as warning
+annotations, opens the output and the job summary with "advisory mode:
+findings do not block", and does not evaluate AP-REPO-001. Exit codes 2 and
+3 are unchanged.`,
 			flags: func(fs *flag.FlagSet, o *options) {
 				rangeFlags(fs, o)
 				testFlags(fs, o)
@@ -351,10 +363,15 @@ func runVerdict(ctx context.Context, e env, o *options, args []string) (int, err
 	if err != nil {
 		return 0, err
 	}
+	out.Result.Advisory = out.Enforcement == policy.Advisory
 	if err := writeVerdictFiles(e, o, out); err != nil {
 		return 0, err
 	}
-	return printResult(e, o, out)
+	code, err := printResult(e, o, out)
+	if out.Result.Advisory && code == exitFindings {
+		return exitClean, err
+	}
+	return code, err
 }
 
 var gateFamilies = check.Families
@@ -582,6 +599,7 @@ func runConfig(ctx context.Context, e env, o *options, args []string) (int, erro
 		return "built-in default"
 	}
 	values := []value{
+		{"enforcement", p.Enforcement(), from(cfg.Enforcement != "")},
 		{"languages", cfg.Languages, from(len(cfg.Languages) > 0)},
 		{"approvers", cfg.Approvers, from(len(cfg.Approvers) > 0)},
 		{"verify.command", cfg.Verify.Command, from(cfg.Verify.Command != "")},
@@ -618,16 +636,27 @@ func runInit(_ context.Context, e env, o *options, args []string) (int, error) {
 	if ref == "" {
 		ref = c
 	}
-	res, err := adopt.Init(adopt.Options{Dir: o.dir, Approvers: o.approvers, CodeOwner: o.codeowner, Ref: ref, Version: v, Force: o.force})
+	res, err := adopt.Init(adopt.Options{
+		Dir: o.dir, Approvers: o.approvers, CodeOwner: o.codeowner, Ref: ref, Version: v,
+		Force: o.force, Advisory: o.advisory,
+	})
 	if err != nil {
 		return 0, usageError{msg: err.Error()}
 	}
-	fmt.Fprintf(e.stdout, "Languages: %s\n", strings.Join(res.Languages, ", "))
+	langs := strings.Join(res.Languages, ", ")
+	if langs == "" {
+		langs = "none detected"
+	}
+	fmt.Fprintf(e.stdout, "Languages: %s\n", langs)
 	for _, w := range res.Written {
 		fmt.Fprintln(e.stdout, "wrote "+w)
 	}
 	for _, s := range res.Skipped {
 		fmt.Fprintln(e.stdout, "kept existing "+s+" (use --force to overwrite the policy and workflow)")
+	}
+	if o.advisory {
+		fmt.Fprintln(e.stdout, "\nAdvisory mode: the verdict reports findings without failing, so no branch ruleset is needed.")
+		return exitClean, nil
 	}
 	fmt.Fprintf(e.stdout, "\nApply this ruleset to make the gate binding (it requires the verdict check,\ncode-owner review with stale approvals dismissed, and blocks force pushes):\n\n")
 	fmt.Fprintf(e.stdout, "gh api -X POST repos/OWNER/REPO/rulesets --input - <<'EOF'\n%s\nEOF\n", res.Ruleset)

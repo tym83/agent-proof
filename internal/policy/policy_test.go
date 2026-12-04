@@ -122,3 +122,68 @@ func TestWeakenings(t *testing.T) {
 		t.Errorf("tightening reported as weakening: %+v", w)
 	}
 }
+
+func TestEnforcement(t *testing.T) {
+	t.Parallel()
+	const header = "apiVersion: agent-proof.dev/v1alpha1\nkind: Project\n"
+	for doc, want := range map[string]string{
+		header:                             policy.Strict,
+		header + "enforcement: strict\n":   policy.Strict,
+		header + "enforcement: advisory\n": policy.Advisory,
+	} {
+		cfg, err := policy.Parse([]byte(doc))
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", doc, err)
+		}
+		p, err := policy.New(cfg, policy.Source{Rev: "base"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := p.Enforcement(); got != want {
+			t.Errorf("Parse(%q): enforcement %q, want %q", doc, got, want)
+		}
+		if p.Advisory() != (want == policy.Advisory) {
+			t.Errorf("Parse(%q): Advisory() = %v", doc, p.Advisory())
+		}
+	}
+	for _, bad := range []string{"warn", "Advisory", "off", ""} {
+		doc := header + "enforcement: \"" + bad + "\"\n"
+		if _, err := policy.Parse([]byte(doc)); err == nil {
+			t.Errorf("Parse accepted enforcement %q", bad)
+		}
+	}
+}
+
+func TestBuiltinPolicyIsStrict(t *testing.T) {
+	t.Parallel()
+	p, err := policy.Load(func(string) ([]byte, bool, error) { return nil, false, nil }, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.Advisory() || p.Enforcement() != policy.Strict {
+		t.Errorf("policy without a file is %q, want strict", p.Enforcement())
+	}
+}
+
+func TestEnforcementChangeIsReportedBothWays(t *testing.T) {
+	t.Parallel()
+	strict := policy.Config{Approvers: []int64{1}}
+	explicit := policy.Config{Approvers: []int64{1}, Enforcement: policy.Strict}
+	advisory := policy.Config{Approvers: []int64{1}, Enforcement: policy.Advisory}
+	for name, tc := range map[string]struct {
+		base, head policy.Config
+		want       string
+	}{
+		"strict to advisory":          {strict, advisory, "enforcement changed from strict to advisory"},
+		"advisory to strict":          {advisory, strict, "enforcement changed from advisory to strict"},
+		"advisory to explicit strict": {advisory, explicit, "enforcement changed from advisory to strict"},
+	} {
+		w := policy.Weakenings(tc.base, tc.head)
+		if len(w) != 1 || w[0].Key != "enforcement" || w[0].Message != tc.want {
+			t.Errorf("%s: weakenings %+v, want one enforcement change %q", name, w, tc.want)
+		}
+	}
+	if w := policy.Weakenings(strict, explicit); len(w) != 0 {
+		t.Errorf("default strict to explicit strict reported: %+v", w)
+	}
+}

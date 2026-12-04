@@ -12,6 +12,12 @@ the job summary puts the report's claims next to what CI measured.
 rules, lists them as not evaluated in the output and in evidence.json, and
 refuses --pr and --report, so the gate on a pull request cannot use it.
 
+When the base policy sets enforcement: advisory, the verdict evaluates every
+rule as usual but exits 0 when it finds findings, prints them as warning
+annotations, opens the output and the job summary with "advisory mode:
+findings do not block", and does not evaluate AP-REPO-001. Exit codes 2 and
+3 are unchanged.
+
 Flags:
   -C directory
         run in this directory of the repository (default ".")

@@ -30,6 +30,7 @@
         "builtin": {"description": "True when the base commit has no .agent-proof.yaml and built-in defaults applied.", "type": "boolean"}
       }
     },
+    "enforcement": {"description": "Enforcement mode of the base policy. Under advisory the verdict still says fail when findings block, but the CLI exits 0 and annotates them as warnings.", "enum": ["strict", "advisory"]},
     "rules": {
       "type": "object",
       "additionalProperties": false,

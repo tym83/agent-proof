@@ -89,6 +89,9 @@ type Outcome struct {
 	ClaimedStatus report.Status
 	// Notes are diagnostics for stderr.
 	Notes []string
+	// Enforcement is the enforcement mode of the base policy, strict or
+	// advisory. The CLI's verdict uses it to decide whether findings fail.
+	Enforcement string
 }
 
 // Run judges a revision range.
@@ -152,6 +155,7 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 	o.Notes = append(o.Notes, revisionNotes(in, r.policy, opts.Now)...)
 
 	o.Report = in.Report
+	o.Enforcement = r.policy.Enforcement()
 	o.ClaimedStatus = report.ClaimedStatus(reportText)
 	o.Result = finding.NewResult(opts.Version, opts.Command, r.baseCommit, r.headName(), findings,
 		reproduce(opts, r))
@@ -450,6 +454,10 @@ func runChecks(in *check.Input, opts Options) ([]finding.Finding, ruleState, err
 			state.notEvaluated = append(state.notEvaluated, evidence.NotEvaluated{Rule: c.Rule, Reason: NoReportReason})
 			continue
 		}
+		if c.Family == check.FamilyRepo && in.Policy.Advisory() {
+			state.notEvaluated = append(state.notEvaluated, evidence.NotEvaluated{Rule: c.Rule, Reason: AdvisoryRepoReason})
+			continue
+		}
 		if d, off := in.Policy.Disabled(c.Rule, in.Now); off {
 			state.disabled = append(state.disabled, evidence.Disabled{Rule: d.Rule, Owner: d.Owner, Until: d.Until, Reason: d.Reason})
 			continue
@@ -471,6 +479,10 @@ func runChecks(in *check.Input, opts Options) ([]finding.Finding, ruleState, err
 // NoReportReason is the not-evaluated reason of every report rule in a run
 // with NoReport, so the output and evidence.json say the run was a pilot.
 const NoReportReason = "skipped by --no-report (history pilot); this run is not a verdict on the acceptance report"
+
+// AdvisoryRepoReason is the not-evaluated reason of AP-REPO-001 under an
+// advisory policy: such a repository is not expected to have a ruleset.
+const AdvisoryRepoReason = "the base policy sets enforcement: advisory, so no branch ruleset is expected"
 
 func wants(families []string, family string) bool {
 	return families == nil || slices.Contains(families, family)
@@ -498,6 +510,7 @@ func buildEvidence(opts Options, r *resolved, in *check.Input, rules ruleState, 
 		Base:          r.baseCommit,
 		Head:          r.headName(),
 		Policy:        r.policy.Source,
+		Enforcement:   r.policy.Enforcement(),
 		Rules:         evidence.Rules{Enabled: rules.enabled, Disabled: rules.disabled, NotEvaluated: rules.notEvaluated},
 		Report: evidence.ReportState{
 			Present: in.ReportLoaded && !errors.Is(in.ReportErr, report.ErrMissing),
