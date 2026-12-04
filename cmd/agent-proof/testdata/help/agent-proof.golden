@@ -16,6 +16,7 @@ Commands:
   report set-status  set the status of the local report
   report template    print the acceptance report template with a note on every field
   task start         reset the report and the block counter for a new task
+  persona check      validate persona walkthrough reports and list the findings that count (U-15, U-16)
   explain            print the rationale, check and fix of a rule
   config             print the effective policy of a revision with the source of each value
   rules              validate the rule registry and list its rules

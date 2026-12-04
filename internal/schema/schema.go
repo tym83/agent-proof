@@ -24,6 +24,9 @@ const (
 	AcceptanceReport = "acceptance-report.v1.json"
 	Finding          = "finding.v1.json"
 	Evidence         = "evidence.v1.json"
+	Persona          = "persona.v1.json"
+	PersonaReport    = "persona-report.v1.json"
+	WebResult        = "web-result.v1.json"
 )
 
 var (

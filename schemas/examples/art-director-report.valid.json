@@ -1,0 +1,103 @@
+{
+  "apiVersion": "agent-proof.dev/v1",
+  "kind": "ArtDirectorReport",
+  "advisory": true,
+  "subject": {
+    "name": "example.com home",
+    "image": "shots/example-1280.png",
+    "width": 1280,
+    "siteType": "devtool"
+  },
+  "runs": 3,
+  "models": [
+    "default"
+  ],
+  "references": [
+    {
+      "id": "linear-home",
+      "product": "Linear",
+      "url": "https://linear.app/",
+      "chosen": "2026-12-04"
+    }
+  ],
+  "summary": [
+    {
+      "reference": "linear-home",
+      "axis": "hierarchy",
+      "verdict": "reference"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "composition",
+      "verdict": "tie"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "typography",
+      "verdict": "tie"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "colour",
+      "verdict": "tie"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "imagery",
+      "verdict": "tie"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "craftsmanship",
+      "verdict": "tie"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "fit",
+      "verdict": "tie"
+    },
+    {
+      "reference": "linear-home",
+      "axis": "currency",
+      "verdict": "tie"
+    }
+  ],
+  "comparisons": [
+    {
+      "reference": "linear-home",
+      "model": "default",
+      "axis": "hierarchy",
+      "verdict": "reference",
+      "agreement": 1,
+      "perRun": [
+        "reference",
+        "reference",
+        "reference"
+      ],
+      "reasons": [
+        "B has one headline and one action; A shows three equal headlines."
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "reference": "linear-home",
+      "model": "default",
+      "axis": "craftsmanship",
+      "box": [
+        60,
+        410,
+        880,
+        140
+      ],
+      "text": "Card titles start at three different left edges.",
+      "runs": 3
+    }
+  ],
+  "eraMarkers": [],
+  "dropped": {
+    "noBox": 2,
+    "belowThreshold": 4
+  },
+  "missing": []
+}

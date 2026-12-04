@@ -1,6 +1,6 @@
 # Catalog — accumulated knowledge for the test system
 
-Index of every source, standard and tool reviewed on 2026-12-03, with the verdict for our stack (Go operators and CLIs, TypeScript/Vite, Helm/YAML, Bash, Python scripts, GitHub Actions). Details, rules and links are in the numbered files in this folder.
+Index of every source, standard and tool reviewed on 2026-12-03 (section 9 on 2026-12-04), with the verdict for our stack (Go operators and CLIs, TypeScript/Vite and Hugo sites, Helm/YAML, Bash, Python scripts, GitHub Actions). Details, rules and links are in the numbered files in this folder.
 
 Verdicts: **ADOPT** — use as is; **ADAPT** — use with changes for our stack; **SKIP** — reviewed and rejected (reason in the source file); **REF** — background reading, no direct action.
 
@@ -480,3 +480,52 @@ Source file: [07-ai-agent-acceptance.md](07-ai-agent-acceptance.md)
 | I. Deterministic guardrails outside the agent | [GitHub rulesets / branch protection + required status checks + CODEOWNERS](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets) | ADOPT |
 | I. Deterministic guardrails outside the agent | [golangci-lint `nolintlint`, `forbidigo`; ESLint `no-only-tests` / `vitest/no-disabled-tests`](https://golangci-lint.run/usage/linters/,) | ADOPT |
 
+## 9. Visual design and composition
+Source file: [09-visual-design-composition.md](09-visual-design-composition.md)
+
+| Group | Entry | Verdict |
+|---|---|---|
+| A. Grids, alignment and spacing | [Josef Müller-Brockmann, Grid Systems in Graphic Design](https://www.niggli.ch/en/produkt/grid-systems-in-graphic-design/) | ADAPT |
+| A. Grids, alignment and spacing | [Timothy Samara, Making and Breaking the Grid](https://www.quarto.com/books/9781631593260/making-and-breaking-the-grid-second-edition-updated-and-expanded) | ADOPT |
+| A. Grids, alignment and spacing | [Ellen Lupton, Thinking with Type](https://thinkingwithtype.com/) | ADOPT |
+| A. Grids, alignment and spacing | [8-point grid](https://m3.material.io/foundations/layout/understanding-layout/spacing) | ADAPT |
+| A. Grids, alignment and spacing | [Baseline grid and vertical rhythm](https://drafts.csswg.org/css-inline-3/#leading-trim) | ADAPT |
+| A. Grids, alignment and spacing | [Gestalt grouping](https://www.nngroup.com/articles/gestalt-proximity/) | ADOPT |
+| B. Typography | Robert Bringhurst, The Elements of Typographic Style | ADOPT |
+| B. Typography | [Matthew Butterick, Practical Typography](https://practicaltypography.com/) | ADOPT |
+| B. Typography | [Refactoring UI](https://www.refactoringui.com/) | ADOPT |
+| B. Typography | [Modular type scale](https://alistapart.com/article/more-meaningful-typography/) | ADAPT |
+| B. Typography | [Font pairing and weights](https://practicaltypography.com/mixing-fonts.html) | ADAPT |
+| B. Typography | Line height for headings vs body | ADOPT |
+| B. Typography | [Wrapping and rag](https://drafts.csswg.org/css-text-4/#text-wrap-style) | ADOPT |
+| C. Visual hierarchy, density and focal point | [Donis A. Dondis, A Primer of Visual Literacy](https://mitpress.mit.edu/9780262540292/a-primer-of-visual-literacy/) | ADOPT |
+| C. Visual hierarchy, density and focal point | [Rudolf Arnheim, Art and Visual Perception](https://www.ucpress.edu/books/art-and-visual-perception/paper) | ADAPT |
+| C. Visual hierarchy, density and focal point | [Focal point and reading paths](https://www.nngroup.com/articles/f-shaped-pattern-reading-web-content/) | ADAPT |
+| C. Visual hierarchy, density and focal point | [Edward Tufte, The Visual Display of Quantitative Information](https://www.edwardtufte.com/book/the-visual-display-of-quantitative-information/) | ADAPT |
+| D. Colour | [Josef Albers, Interaction of Color](https://yupnet.org/interactionofcolor/) | ADOPT |
+| D. Colour | Johannes Itten, The Art of Color | ADAPT |
+| D. Colour | [Measured colour harmony and preference](https://doi.org/10.1073/pnas.0913110107) | ADAPT |
+| D. Colour | 60-30-10 rule | ADAPT |
+| D. Colour | [Perceptual colour spaces and palettes](https://bottosson.github.io/posts/oklab/) | ADOPT |
+| D. Colour | [Colour roles](https://m3.material.io/styles/color/roles) | ADOPT |
+| E. Composition laws and proportion | [Rule of thirds](https://doi.org/10.1163/22134913-00002024) | SKIP |
+| E. Composition laws and proportion | [Golden ratio and modular proportions](https://doi.org/10.1068/p240937) | ADAPT |
+| E. Composition laws and proportion | Balance, symmetry, rhythm, unity and variety, figure-ground, scale contrast, negative space | ADAPT |
+| E. Composition laws and proportion | [When breaking the rules works](https://carbondesignsystem.com/elements/typography/overview/) | ADOPT |
+| F. Design systems as references | [Apple Human Interface Guidelines](https://developer.apple.com/design/human-interface-guidelines/) | ADAPT |
+| F. Design systems as references | [Material Design 3](https://m3.material.io/) | ADAPT |
+| F. Design systems as references | [IBM Carbon](https://carbondesignsystem.com/) | ADOPT |
+| F. Design systems as references | [GOV.UK Design System](https://design-system.service.gov.uk/) | ADOPT |
+| F. Design systems as references | [Vercel Geist](https://vercel.com/geist/introduction) | ADAPT |
+| G. Style specification and currency | [Style tiles](https://styletil.es/) | ADOPT |
+| G. Style specification and currency | [Era markers and dated styles](https://www.nngroup.com/articles/flat-design/) | ADAPT |
+| G. Style specification and currency | [Awwwards](https://www.awwwards.com/) | ADAPT |
+| H. Research on aesthetics and computational metrics | [Aesthetic-usability effect](https://doi.org/10.1145/223355.223680) | ADOPT |
+| H. Research on aesthetics and computational metrics | [First impressions](https://doi.org/10.1080/01449290500330448) | ADOPT |
+| H. Research on aesthetics and computational metrics | [Visual complexity and colourfulness](https://kgajos.seas.harvard.edu/papers/reinecke13aesthetics.pdf) | ADAPT |
+| H. Research on aesthetics and computational metrics | [Computational aesthetics metrics](https://doi.org/10.1145/2702123.2702575) | ADAPT |
+| H. Research on aesthetics and computational metrics | [Aalto Interface Metrics (AIM)](https://doi.org/10.1145/3266037.3266087) | ADAPT |
+| I. LLM and VLM design critique | [Duan, Warner, Li & Hartmann, "Generating automatic feedback on UI mockups with large language models"](https://doi.org/10.1145/3613904.3642782) | ADOPT |
+| I. LLM and VLM design critique | [UICrit](https://arxiv.org/abs/2407.08850) | ADOPT |
+| I. LLM and VLM design critique | [UIClip](https://arxiv.org/abs/2404.12500) | ADAPT |
+| I. LLM and VLM design critique | [LLM-as-judge reliability](https://arxiv.org/abs/2306.05685) | ADOPT |

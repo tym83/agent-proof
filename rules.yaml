@@ -1,5 +1,6 @@
 # Rule registry. One entry per rule ID used in principles/.
-# Fields: id, title, section (1-8), layer (ci|hook|template|prose|review),
+# Fields: id, title, section (1-9), class (defect|convention|judgement|process,
+# optional), layer (ci|hook|template|prose|review),
 # check (what enforces it), status (measured|unmeasured), incident (the real
 # case it prevents), evals (eval case IDs), explain (rationale and fix).
 # A rule is "measured" when a check in v0.1 decides it mechanically.
@@ -358,26 +359,26 @@ rules:
     title: No automated accessibility violations
     section: 3
     layer: ci
-    check: "@axe-core/playwright with WCAG 2.2 AA tags (ts-site workflow, v0.2)"
-    status: unmeasured
+    check: "@axe-core/playwright with WCAG 2.2 AA tags, light and dark theme (runners/web, ts-site workflow)"
+    status: measured
     incident: research/03 Synthesis S-GUI-1 and S-GUI-4
     evals: []
     explain: Automated checks catch the cheap half of accessibility defects. Fix violations per route and theme; take colours from checked tokens.
   - id: U-09
     title: Every page works on a phone
     section: 3
-    layer: review
-    check: Playwright layout spec (scrollWidth <= innerWidth at 390 and 360 px, no console errors); screenshots at 390 and 1280 px
-    status: unmeasured
+    layer: ci
+    check: "runners/web: scrollWidth <= innerWidth at 390, 360 and 1280 px with screenshots; no console errors or failed own-origin requests (ts-site workflow)"
+    status: measured
     incident: research/00 F5
     evals: []
     explain: Layouts shipped without looking break on phones. Check horizontal overflow and attach screenshots at both widths.
   - id: U-10
     title: Nothing unfinished reaches the built site
     section: 3
-    layer: review
-    check: review; built-output placeholder check (ts-site workflow, v0.2)
-    status: unmeasured
+    layer: ci
+    check: "runners/web: broken and placeholder images, lorem ipsum and coming soon text, stretched images (ts-site workflow); review"
+    status: measured
     incident: research/00 F5 (placeholder images left in place)
     evals: []
     explain: Placeholder images and stub components are visible defects. Replace them before the pull request, or report the item as unimplemented.
@@ -394,8 +395,8 @@ rules:
     title: Visual changes are intentional
     section: 3
     layer: ci
-    check: Playwright toHaveScreenshot baselines in the CI container (ts-site workflow, v0.2)
-    status: unmeasured
+    check: "runners/web: toHaveScreenshot baselines written only in the Playwright container (ts-site workflow, checks.visual)"
+    status: measured
     incident: research/03 Synthesis S-GUI-12
     evals: []
     explain: Unreviewed visual drift ships unnoticed. Update baselines in a separate commit with before and after images.
@@ -412,7 +413,7 @@ rules:
     title: A persona is a behaviour, not a demographic
     section: 3
     layer: review
-    check: review; persona brief schema planned for v0.3
+    check: schemas/persona.v1.json (validated by agent-proof persona check --personas); review
     status: unmeasured
     incident: research/00 P4
     evals: []
@@ -420,9 +421,9 @@ rules:
   - id: U-15
     title: Persona runs are goal-based and leave evidence
     section: 3
-    layer: review
-    check: persona report schema (v0.3); review
-    status: unmeasured
+    layer: ci
+    check: agent-proof persona check (schemas/persona-report.v1.json, screenshots exist, verdict recomputed from the steps)
+    status: measured
     incident: research/00 P4
     evals: []
     explain: A goal without UI hints and a scripted success check shows where real users stall. Record screenshots per step, a GIF of the main path and what was not checked.
@@ -430,7 +431,7 @@ rules:
     title: A finding counts after three reproductions and becomes a test
     section: 3
     layer: review
-    check: review; Playwright regression suite
+    check: agent-proof persona check (3 runs of one persona or a failed site check; --emit-tests writes the Playwright test); quarterly comparison with real users is review
     status: unmeasured
     incident: research/03 Synthesis S-PER-7 to S-PER-9
     evals: []
@@ -1156,3 +1157,245 @@ rules:
     incident: research/00 F10
     evals: []
     explain: Prose rules recur as violations; checked rules stop recurring. Register each rule with its check or mark it unmeasured; delete prose rules without effect by v0.3.
+
+  # 9. Visual design
+  - id: V-01
+    title: Text does not overlap text or controls
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: per-line rects of text nodes and boxes of controls intersect by more than 2 px, at every width of the 320-1440 px sweep (test V-01 overlap)"
+    status: measured
+    incident: research/09 S-VIS-1; the field probe found that element boxes give false overlaps for wrapped links, so lines are measured
+    evals: []
+    explain: Overlapping text is wrong in every style. Lay blocks out with flex or grid flow; text over media sits inside an element marked data-overlay.
+  - id: V-02
+    title: Content is not clipped
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: text crossing the edge of an overflow-hidden box, or truncated by an ellipsis or line clamp without data-truncate and the full text, at every sweep width (test V-02 clipped)"
+    status: measured
+    incident: research/09 S-VIS-2
+    evals: []
+    explain: A cut version number or description hides information. Let containers grow; truncate only with data-truncate and the full text in title or aria-label.
+  - id: V-03
+    title: Nothing covers interactive elements or anchor targets
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: elementFromPoint at the centre of each control scrolled into view; in-page link targets below every fixed or sticky bar (test V-03 covered)"
+    status: measured
+    incident: research/09 S-VIS-3
+    evals: []
+    explain: A cookie bar over the submit button or a sticky header over the heading a link jumps to blocks the user. Reserve space for overlays and set scroll-padding-top to the header height.
+  - id: V-04
+    title: The layout holds at every width from 320 to 1440 px
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: horizontal scroll at every width of the sweep, 40 px steps by default (test V-04 overflow)"
+    status: measured
+    incident: research/09 S-VIS-4; U-09 checks only 390, 360 and 1280 px
+    evals: []
+    explain: Pages break between the widths someone happened to test. Use intrinsic sizing (auto-fit, minmax, clamp) and breakpoints where the content breaks.
+  - id: V-05
+    title: Buttons and short labels do not wrap
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: more than one line box among the text nodes of a button, tab, chip, badge or label of up to 40 characters, at every sweep width; icons are not lines (test V-05 wraps)"
+    status: measured
+    incident: research/09 field probe, "Book a call" and "Explore platform" wrapping at 320-360 px
+    evals: []
+    explain: A wrapped button label reads as broken. Wrap whole buttons (flex-wrap on the row, white-space nowrap on the label) or stack them full width on phones.
+  - id: V-06
+    title: The layout does not shift while loading
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: cumulative layout shift below 0.1 at the narrowest and widest viewport; images without dimensions are signals (test V-06 shift)"
+    status: measured
+    incident: research/09 S-VIS-6 (web.dev CLS threshold)
+    evals: []
+    explain: Content that jumps makes people click the wrong thing. Give images and embeds width and height or aspect-ratio, and reserve space for late banners.
+  - id: V-07
+    title: Images keep their proportions and their sharpness
+    section: 9
+    class: defect
+    layer: ci
+    check: "runners/web: stretched images fail at the narrowest and widest viewport; too few or far too many pixels at 2x are signals (test V-07 images)"
+    status: measured
+    incident: research/09 S-VIS-7
+    evals: []
+    explain: A stretched photo is a visible mistake; a blurred or oversized one costs quality or bytes. Use object-fit cover and srcset.
+  - id: V-08
+    title: Spacing values come from one scale
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: share of margin, padding and gap values on style.spacing.scale (default 1, 2, multiples of 4 to 96, then of 8), signal below 90% (test V-08 spacing)"
+    status: measured
+    incident: "research/09 field probe: 36 distinct spacing values, 32% on a 4 px grid, on damn.academy"
+    evals: []
+    explain: Arbitrary spacing makes a page look unplanned. Declare one scale in tokens and use it through custom properties.
+  - id: V-09
+    title: Siblings of one kind have equal gaps
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: gaps between three or more siblings of one kind differ by more than 2 px, or a gap container whose children add margins (test V-09 gaps)"
+    status: measured
+    incident: research/09 S-VIS-9
+    evals: []
+    explain: Uneven gaps read as a mistake. Let the container own the spacing with gap or a stack rule.
+  - id: V-10
+    title: Edges snap to a few columns, without near-misses
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: clusters of left edges in the first three screens, near-misses of 1-3 px, edges off the declared grid (test V-10 edges)"
+    status: measured
+    incident: "research/09 field probe: hero at x=167 and the next section at x=165 on aenix.io"
+    evals: []
+    explain: Near-miss edges are almost never intended. Use one content container and a column grid; declare deliberate hangs.
+  - id: V-11
+    title: Few type sizes, weights and families, from a scale
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: more than 8 sizes, sizes less than 1.1 apart, sizes off style.type.scale, more than 3 weights or 2 families (test V-11 type)"
+    status: measured
+    incident: "research/09 field probe: 16 sizes on aenix.io, six weights on cozystack.io"
+    evals: []
+    explain: Near-duplicate sizes blur the hierarchy. Pick sizes from a modular scale and keep weights and families few.
+  - id: V-12
+    title: Body text has a readable measure and leading
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: characters per line of paragraphs outside 45-75 (likely defect above 90), line height outside 1.3-1.7 for body and 1.0-1.3 for wrapped headings (test V-12 measure)"
+    status: measured
+    incident: "research/09 field probe: 113 characters per line on aenix.io"
+    evals: []
+    explain: Long lines lose the reader at every line break. Limit prose to about 65ch.
+  - id: V-13
+    title: Headings are consistent and wrap cleanly
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: more than one size, weight and family per heading level (test V-13 headings); a one-word last line in h1-h3 at any sweep width (test V-13 orphans)"
+    status: measured
+    incident: "research/09 field probe: two h2 styles on cozystack.io; \"talk?\" alone on aenix.io at 320 px"
+    evals: []
+    explain: One style per level keeps the outline readable. Use text-wrap balance on headings.
+  - id: V-14
+    title: More space between groups than within them
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: headings with less than 1.5 times more space above than below; adjacent sections closer than the largest gap inside them (test V-14 structure)"
+    status: measured
+    incident: research/09 S-VIS-14 (gestalt proximity)
+    evals: []
+    explain: A heading closer to the block above reads as part of it. Put clearly more space before a heading than after it.
+  - id: V-15
+    title: Colours resolve to a small declared palette
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: computed colours in OKLab: near-duplicates within ΔE 0.02, colours off style.colors or the tokens file, more than style.maxColors distinct (test V-15 colors)"
+    status: measured
+    incident: "research/09 field probe: 31 text colours on damn.academy"
+    evals: []
+    explain: Greys a hair apart are accidents, not choices. Build the palette as tokens and use only them.
+  - id: V-16
+    title: One accent, used for actions
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: non-interactive elements with the accent background; accent above 15% of the first screen in a screenshot (test V-16 accent)"
+    status: measured
+    incident: research/09 S-VIS-16
+    evals: []
+    explain: An accent everywhere stops marking the action. Keep it for primary actions, links and state.
+  - id: V-17
+    title: Icons are one family
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: several icon sizes in one group, outline and filled icons on one page, several stroke widths (test V-17 icons)"
+    status: measured
+    incident: research/09 S-VIS-17
+    evals: []
+    explain: Mixed icon families look assembled from parts. Use one set at a few sizes.
+  - id: V-18
+    title: One dominant element and one primary action per screen
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: in the first screen, a unique largest text at least 1.5 times the next size, and at most one accent-coloured action (test V-18 dominance)"
+    status: measured
+    incident: research/09 S-VIS-18
+    evals: []
+    explain: Two equal headlines or three primary buttons leave the visitor to choose. Emphasise one thing.
+  - id: V-19
+    title: Proportions come from a declared set
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: media ratios off style.proportions or more than 3 ratios; cards of one row differing in height by more than 4 px (test V-19 proportions)"
+    status: measured
+    incident: research/09 S-VIS-21
+    evals: []
+    explain: A few proportions give a page rhythm. Use a small set such as 16:9, 3:2 and 1:1.
+  - id: V-20
+    title: The reading path leads to the primary action
+    section: 9
+    class: convention
+    layer: ci
+    check: "runners/web: the primary action (data-primary or the first accent action after the h1) is in the first screen and follows the h1 (test V-20 reading-path)"
+    status: measured
+    incident: research/09 S-VIS-23
+    evals: []
+    explain: An action below the fold or above the headline is missed. Order headline, lead, action.
+  - id: V-21
+    title: Deviations from conventions are declared; defects cannot be
+    section: 9
+    class: process
+    layer: ci
+    check: "runners/web: style.deviations in agent-proof-web.yaml move covered items to declared; a deviation against V-01 to V-07 is refused; a deviation matching nothing and a missing style block are signals (test V-21 style)"
+    status: measured
+    incident: research/09 S-VIS-24 and S-VIS-25
+    evals: []
+    explain: A deliberate break is visible and reviewed once, like an approval. Declare it with a selector, the rule and the reason.
+  - id: V-22
+    title: The art-director judgement is pairwise, repeated and advisory
+    section: 9
+    class: judgement
+    layer: review
+    check: "runners/art-director/run.sh: pairwise against reference products, both orders, 3 runs, anchored rubric; findings need a region and two thirds of the runs"
+    status: unmeasured
+    incident: research/09 S-VIS-26 to S-VIS-28; general vision models rank interface quality poorly and favour the first image
+    evals: []
+    explain: Taste cannot gate a merge, but a disciplined second opinion finds what measurements miss. Read the report as advice; turn confirmed findings into tests.
+  - id: V-23
+    title: Stylesheets use tokens and low specificity
+    section: 9
+    class: defect
+    layer: ci
+    check: "configs/css/stylelint.config.mjs on changed CSS: declaration-strict-value, color-no-hex, selector-max-id, selector-max-specificity, declaration-no-important"
+    status: measured
+    incident: research/09 S-VIS-29
+    evals: []
+    explain: A raw 13px or #3a3f47 drifts from the scale and the palette. Write values through custom properties from the tokens file.
+  - id: V-24
+    title: Layout uses flow, flex and grid with logical properties
+    section: 9
+    class: convention
+    layer: ci
+    check: "configs/css/stylelint.config.mjs: csstools/use-logical; floats, negative margin literals and pixel translate nudges disallowed"
+    status: measured
+    incident: research/09 S-VIS-30
+    evals: []
+    explain: Magic-number nudges break at the next width. Use grid and flex with gap, and logical properties for right-to-left locales.

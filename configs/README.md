@@ -34,6 +34,14 @@ Checked with golangci-lint 2.15.0 and Go 1.26.
 
 Checked with TypeScript 6.0.3, ESLint 10.16.0, typescript-eslint 8.74.0, @vitest/eslint-plugin 1.6.28, eslint-plugin-playwright 2.12.2, Biome 2.6.10 and Vite 8.4.1.
 
+## CSS
+
+`css/stylelint.config.mjs` holds the Stylelint rules of [principle 9](../principles/09-visual-design.md) (V-23 and V-24). Colours, font sizes and weights, z-index and spacing must come from design tokens through custom properties, so a raw `13px` or `#3a3f47` is reported (`scale-unlimited/declaration-strict-value`, `color-no-hex`, `color-named`). Selectors may not use IDs or exceed a specificity of `0,3,0`, and `!important` is refused. Physical properties such as `margin-left` must be written as logical ones (`margin-inline-start`), so the layout also holds in right-to-left locales. Floats, negative margin literals and pixel `translate` nudges are refused as layout tools. The tokens file is the one place where raw values are allowed; set `tokenFiles` at the top of the config to its path.
+
+A repository installs `stylelint`, `stylelint-declaration-strict-value` and `stylelint-use-logical`, copies the file and runs `npx stylelint "src/**/*.css"`. An existing site adopts it for changed files first, as with golangci-lint: the full report on old stylesheets is a list of signals to pay down, not a gate. `css/test.sh` checks that `testdata/bad.css` breaks every rule and that `testdata/good.css` and `testdata/tokens.css` pass.
+
+Checked with stylelint 17.16.0, stylelint-declaration-strict-value 1.13.0 and stylelint-use-logical 2.1.3.
+
 ## Python
 
 `python/ruff.toml` is for the small uv scripts in our repositories. It adds bug, simplification, exception-handling, pathlib and annotation rules to ruff's defaults with `extend-select`, so the defaults stay in force. `PGH004` and `RUF100` reject a `# noqa` that names no rule or suppresses nothing. A repository copies the file to its root, or runs `ruff check --config ruff.toml` and `ruff format --check --config ruff.toml`. Pin the ruff version, because its default rule set changes between releases.

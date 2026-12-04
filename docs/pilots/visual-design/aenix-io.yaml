@@ -1,0 +1,7 @@
+# Visual design pilot on https://aenix.io (read-only): home, services, blog.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: https://aenix.io
+routes: [/, /services/, /blog/]
+themes: [light]
+checks: {axe: false, console: false, placeholders: false}

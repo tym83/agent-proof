@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Visual defects fixture</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; font: 16px/1.5 sans-serif; color: #1a1a1a; background: #fff; }
+    header { position: sticky; top: 0; height: 64px; background: #f0f0f0; padding: 0 16px; }
+    main { padding: 16px; }
+    /* V-01: the price badge sits on top of the card title. */
+    .card { position: relative; width: 280px; }
+    .card .price { position: absolute; top: 4px; left: 24px; font-size: 20px; }
+    /* V-02: a fixed-width cell cuts its text, and an ellipsis hides the rest. */
+    .cell { width: 90px; overflow: hidden; white-space: nowrap; border: 1px solid #999; }
+    .short { width: 120px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+    /* V-04: a three-column row that only overflows between 720 and 880 px. */
+    @media (min-width: 700px) and (max-width: 899px) { .row { display: grid; grid-template-columns: repeat(3, 300px); } }
+    /* V-05: a button too narrow for its label. */
+    .narrow { width: 90px; }
+    /* V-03: a cookie bar over the last button. */
+    .cookie { position: fixed; bottom: 0; left: 0; right: 0; height: 120px; background: #ddd; }
+    .spacer { height: 1600px; }
+  </style>
+</head>
+<body>
+  <header><a href="#details">Details</a></header>
+  <main>
+    <h1>Visual defects</h1>
+    <div class="card"><h3>Managed Kubernetes cluster</h3><span class="price">From 49 EUR</span></div>
+    <div class="cell">Kubernetes 1.33 release notes</div>
+    <div class="short">A long description that the reader must see in full</div>
+    <div class="row"><div>One</div><div>Two</div><div>Three</div></div>
+    <button class="narrow">Explore the platform</button>
+    <img src="photo.png" alt="A stretched blue rectangle" width="200" height="200">
+    <h2 id="details">Details</h2>
+    <p>The sticky header covers this heading when the link jumps here.</p>
+    <div class="spacer"></div>
+    <button>Submit</button>
+  </main>
+  <div class="cookie">This site uses cookies.</div>
+  <script>
+    // V-06: a banner pushes the content down after the first paint.
+    setTimeout(() => {
+      const b = document.createElement('div');
+      b.style.height = '600px';
+      b.textContent = 'Late banner';
+      document.querySelector('main').prepend(b);
+    }, 150);
+  </script>
+</body>
+</html>

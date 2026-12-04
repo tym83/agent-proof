@@ -1,0 +1,29 @@
+# Site check of https://damn.academy, the pilot site: the landing page, the
+# main sections of the single-page app (hash routes from the top navigation),
+# the prerendered topic pages in both languages and the deep-dive page.
+# The site stores the chosen theme in localStorage under dt.theme.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: https://damn.academy
+routes:
+  - path: /
+    name: home
+  - /#/professions
+  - /#/courses
+  - /#/sandbox
+  - /#/about
+  - /#/profession/devops
+  - /#/course/oss
+  - /learn/devops-basics/
+  - /en/learn/devops-basics/
+  - /learn/kubernetes-basics/
+  - /en/learn/kubernetes-basics/
+  - /deep/
+  - /en/deep/
+themes:
+  - name: light
+    colorScheme: light
+    localStorage: {dt.theme: light}
+  - name: dark
+    colorScheme: dark
+    localStorage: {dt.theme: dark}

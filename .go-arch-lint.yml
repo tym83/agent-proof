@@ -29,6 +29,7 @@ components:
   typescript: {in: internal/lang/typescript}
   actions: {in: internal/lang/actions}
   kube: {in: internal/lang/kube}
+  persona: {in: internal/persona}
   policy: {in: internal/policy}
   report: {in: internal/report}
   rules: {in: internal/rules}
@@ -39,7 +40,7 @@ commonComponents:
 
 deps:
   main:
-    mayDependOn: [root, adopt, approval, check, engine, evidence, policy, report, rules]
+    mayDependOn: [root, adopt, approval, check, engine, evidence, persona, policy, report, rules]
   check:
     mayDependOn: [approval, diff, evidence, golang, typescript, actions, kube, policy, report]
   engine:
@@ -52,6 +53,8 @@ deps:
     canUse: [yaml]
   kube:
     canUse: [yaml]
+  persona:
+    mayDependOn: [schema]
   policy:
     mayDependOn: [schema]
     canUse: [yaml]

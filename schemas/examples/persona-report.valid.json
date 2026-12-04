@@ -1,0 +1,44 @@
+{
+  "apiVersion": "agent-proof.dev/v1",
+  "kind": "PersonaReport",
+  "persona": {"id": "novice-student", "irritationThreshold": 4, "attentionBudgetSteps": 25},
+  "runId": "novice-student-first-lesson-1-20261203T1830Z",
+  "url": "https://damn.academy/",
+  "site": {"version": "live 2026-12-03"},
+  "engine": {"tool": "playwright-mcp", "model": "claude"},
+  "startedAt": "2026-12-03T18:30:00Z",
+  "finishedAt": "2026-12-03T18:36:10Z",
+  "goal": "I want to try the first lesson of the DevOps profession tonight and see whether I like it.",
+  "successCheck": {
+    "description": "The first lesson of the DevOps profession is open",
+    "kind": "url",
+    "expected": "#/block/",
+    "result": "pass",
+    "observed": "https://damn.academy/#/block/methodology",
+    "metAtStep": 4
+  },
+  "steps": [
+    {"n": 1, "action": "open the start page", "url": "https://damn.academy/", "observation": "A page titled damn.academy with Professions, Courses and Sandbox in the top bar.", "screenshot": "step-01.png", "confused": false},
+    {"n": 2, "action": "click link 'Professions'", "url": "https://damn.academy/#/professions", "observation": "A list of professions; DevOps engineer is first.", "screenshot": "step-02.png", "confused": false},
+    {"n": 3, "action": "click link 'DevOps engineer'", "url": "https://damn.academy/#/profession/devops", "observation": "A long route of blocks with levels; no button says where to start.", "screenshot": "step-03.png", "confused": true, "confusionReason": "I do not know which block is the first lesson; nothing says start here."},
+    {"n": 4, "action": "click link 'Methodology'", "url": "https://damn.academy/#/block/methodology", "observation": "The first lesson opens with a text and an exercise.", "screenshot": "step-04.png", "confused": false}
+  ],
+  "irritationCount": 1,
+  "verdict": "succeeded",
+  "stopReason": "The success check passed.",
+  "findings": [
+    {
+      "title": "The profession page does not say where to start",
+      "severity": "major",
+      "category": "navigation",
+      "url": "https://damn.academy/#/profession/devops",
+      "target": "page",
+      "description": "The route lists all blocks with levels, but no element marks the first lesson or offers to start.",
+      "expected": "A visible 'Start the first lesson' action at the top of the route.",
+      "heuristic": "Nielsen 6: recognition rather than recall",
+      "evidence": [{"kind": "screenshot", "path": "step-03.png"}, {"kind": "step", "step": 3}],
+      "reproduction": ["Open https://damn.academy/#/profession/devops at 1366x768", "Look for an action that starts the first lesson"]
+    }
+  ],
+  "notChecked": ["the exercises inside the lesson", "the Russian version of the page", "keyboard-only use"]
+}

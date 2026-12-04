@@ -1,0 +1,17 @@
+# An expert who tries the product before reading anything and expects shortcuts.
+apiVersion: agent-proof.dev/v1
+kind: Persona
+id: impatient-expert
+name: Ravi, platform engineer and conference speaker
+jobStory: When I hear about a hands-on lab, I want to start an exercise within a minute, so I can see whether it is good enough to recommend to my audience.
+priorTools: [Katacoda, Killercoda, GitHub, Docker Desktop]
+skills: {domain: 5, web: 5, terminal: 5, kubernetes: 4}
+device: {type: laptop, viewport: 1440x900, input: keyboard}
+readingStyle: jumps-to-action
+accessibility: []
+attentionBudget: {steps: 6, minutes: 2}
+irritationThreshold: 1
+language: {primary: hi, english: fluent}
+neverDoes:
+  - reads an introduction before trying
+  - watches onboarding animations
