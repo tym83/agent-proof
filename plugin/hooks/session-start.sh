@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # SessionStart hook: in a trusted worktree, makes sure the agent-proof CLI of
 # the plugin's version is installed in ${CLAUDE_PLUGIN_DATA} and verified with
-# `gh attestation verify` (same identity as CI), puts it on the Bash PATH and
+# `gh attestation verify` (same identity as CI), copies it to
+# .agent-proof/bin in the worktree and puts that directory on the Bash PATH,
+# and
 # warns when Claude Code is too old for the fail-closed guard. In an
 # untrusted worktree it prints one line saying the hooks are off. With a dev
 # binary named in AGENT_PROOF_DEV_BIN or ~/.config/agent-proof/dev-bin
@@ -57,14 +59,19 @@ fi
 
 context=""
 if [[ -n "$bin" ]]; then
-  link_dir="${CLAUDE_PLUGIN_DATA}/path"
-  mkdir -p "$link_dir"
-  ln -sf "$bin" "$link_dir/agent-proof"
-  if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
-    # shellcheck disable=SC2016 # $PATH must stay literal: it expands when Claude Code sources the file
-    printf 'export PATH="%s:$PATH"\n' "$link_dir" >> "$CLAUDE_ENV_FILE"
+  # The copy goes into the project, not a link into ${CLAUDE_PLUGIN_DATA}:
+  # a sandboxed Bash cannot read the Claude configuration directory and does
+  # not have CLAUDE_PLUGIN_DATA set. The guard denies writes to this
+  # directory, and git ignores it through .git/info/exclude.
+  if err=$(ap_install_copy "$root" "$bin" 2>&1); then
+    if [[ -n "${CLAUDE_ENV_FILE:-}" ]]; then
+      # shellcheck disable=SC2016 # $PATH must stay literal: it expands when Claude Code sources the file
+      printf 'export PATH="%s:$PATH"\n' "$root/$AP_LOCAL_BIN" >> "$CLAUDE_ENV_FILE"
+    fi
+  else
+    messages+=("could not copy the CLI to $root/$AP_LOCAL_BIN ($err), so it is not on the agent's PATH; the hooks still use $bin.")
   fi
-  context="agent-proof $version is active in this worktree. Keep the acceptance report in .agent-proof/report.md (edit it with Write and Edit) and publish it with \`agent-proof report push\`; start a new task with \`agent-proof task start <brief>\`. When the report status is DONE, the Stop hook runs \`agent-proof gate\`. CI decides whether the pull request can be merged."
+  context="agent-proof $version is active in this worktree; its CLI is on the PATH as \`agent-proof\`. Start a new task with \`agent-proof task start <brief>\`; it writes the acceptance report to .agent-proof/report.md, which you edit with Write and Edit (\`agent-proof report template\` prints every field with a note). When the report status is DONE, the Stop hook runs \`agent-proof gate\`; the local gate does not need commit and ci, which CI adds. Publish the report with \`agent-proof report push\`. CI decides whether the pull request can be merged."
 fi
 
 msg=""

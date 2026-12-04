@@ -252,8 +252,16 @@ if selected "$name"; then
   run_hook session-start.sh session-start
   context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
   message=$(field .systemMessage)
+  status=$(git -C "$REPO" status --porcelain) || status="git status failed"
   if [[ "$RC" -eq 0 ]] && [[ "$context" == *"agent-proof ${plugin_version} is active"* ]] && [[ -z "$message" ]] &&
-     grep -q "$CLAUDE_PLUGIN_DATA/path" "$CLAUDE_ENV_FILE" && [[ -L "$CLAUDE_PLUGIN_DATA/path/agent-proof" ]]; then ok "$name"; else not_ok "$name" "expected context, PATH export and symlink"; fi
+     grep -qF "export PATH=\"$REPO/.agent-proof/bin:" "$CLAUDE_ENV_FILE" &&
+     cmp -s "$REPO/.agent-proof/bin/agent-proof" "$CLAUDE_PLUGIN_DATA/bin/agent-proof-${plugin_version}" &&
+     [[ -x "$REPO/.agent-proof/bin/agent-proof" ]] && grep -qxF '/.agent-proof/bin/' "$REPO/.git/info/exclude" &&
+     [[ -z "$status" ]]; then
+    ok "$name"
+  else
+    not_ok "$name" "expected context, a PATH export and an ignored copy of the CLI in .agent-proof/bin"
+  fi
   cleanup
 fi
 
@@ -285,12 +293,11 @@ if selected "$name"; then
   run_hook session-start.sh session-start
   context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
   message=$(field .systemMessage)
-  link=$(readlink "$CLAUDE_PLUGIN_DATA/path/agent-proof") || link=""
   if [[ "$RC" -eq 0 ]] && [[ "$context" == *"is active"* ]] && [[ "$message" == *"dev binary is named"* ]] &&
-     ! grep -q '^gh ' "$STUB_LOG" 2>/dev/null && [[ "$link" = "$AGENT_PROOF_DEV_BIN" ]]; then
+     ! grep -q '^gh ' "$STUB_LOG" 2>/dev/null && cmp -s "$REPO/.agent-proof/bin/agent-proof" "$AGENT_PROOF_DEV_BIN"; then
     ok "$name"
   else
-    not_ok "$name" "expected context, a dev-binary message, no download and a link to the dev binary"
+    not_ok "$name" "expected context, a dev-binary message, no download and a copy of the dev binary"
   fi
   cleanup
 fi

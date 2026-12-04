@@ -137,6 +137,34 @@ ap_install() {
   rm -rf "$tmp"
 }
 
+# AP_LOCAL_BIN is where SessionStart copies the CLI in the worktree, relative
+# to its root; report.BinDir in the CLI names the same directory.
+AP_LOCAL_BIN=".agent-proof/bin"
+
+# ap_install_copy <root> <bin>: copy bin to <root>/.agent-proof/bin/agent-proof
+# unless an identical copy is there, and keep the directory out of git
+# through info/exclude. Prints the reason on stderr when it fails.
+ap_install_copy() {
+  local root=$1 bin=$2 dir target exclude want have=""
+  dir="$root/$AP_LOCAL_BIN"
+  target="$dir/agent-proof"
+  mkdir -p "$dir" || return 1
+  want=$(ap_sha256 "$bin") || return 1
+  if [[ -x "$target" ]]; then
+    have=$(ap_sha256 "$target") || have=""
+  fi
+  if [[ "$have" != "$want" ]]; then
+    if ! { cp "$bin" "$target.tmp.$$" && chmod 0755 "$target.tmp.$$" && mv -f "$target.tmp.$$" "$target"; }; then
+      rm -f "$target.tmp.$$"
+      return 1
+    fi
+  fi
+  exclude=$(git -C "$root" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null) || return 0
+  if ! grep -qxF "/$AP_LOCAL_BIN/" "$exclude" 2>/dev/null; then
+    mkdir -p "$(dirname "$exclude")" && printf '/%s/\n' "$AP_LOCAL_BIN" >> "$exclude"
+  fi
+}
+
 # ap_version_lt <a> <b>: true when version a is lower than b (x.y.z).
 ap_version_lt() {
   local IFS=. i
