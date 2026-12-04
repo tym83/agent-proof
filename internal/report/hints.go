@@ -78,9 +78,29 @@ func walkHints(path string, v any, t reflect.Type) []string {
 			out = append(out, walkHints(at, item, t.Elem())...)
 		}
 		return out
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		if _, ok := v.(float64); ok || v == nil {
+			return nil
+		}
+		return []string{fmt.Sprintf("%s: must be a number, not %s; a comment after the value starts with #", path, describe(v))}
 	default:
 		return nil
 	}
+}
+
+// describe names a JSON value for a hint, quoting short strings so that the
+// author sees what the parser read.
+func describe(v any) string {
+	s, ok := v.(string)
+	if !ok {
+		return kindOf(v)
+	}
+	const maxLen = 40
+	if len(s) > maxLen {
+		s = s[:maxLen] + "..."
+	}
+	return fmt.Sprintf("the text %q", s)
 }
 
 func structHints(path string, m map[string]any, t reflect.Type) []string {

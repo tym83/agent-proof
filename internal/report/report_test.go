@@ -220,6 +220,60 @@ needs_approval: []
 	}
 }
 
+// The eval run of 2026-12-05: an agent left part of a template comment on
+// the value line, and the schema said only "validation failed".
+func TestParseNamesAMangledNumber(t *testing.T) {
+	t.Parallel()
+	text := report.Begin + "\n```yaml\n" + `version: 1
+status: WIP
+task: {id: T-1, title: x}
+criteria: []
+plan: []
+removed: []
+unimplemented: []
+disputes: []
+commands:
+  - command: go vet ./...
+    exitCode: 0 you ran to verify the work
+` + "```\n" + report.End + "\n"
+	_, err := report.Parse(text)
+	invalid, ok := errors.AsType[*report.InvalidError](err)
+	if !ok {
+		t.Fatalf("Parse: %v, want *InvalidError", err)
+	}
+	got := strings.Join(invalid.Problems, "\n")
+	want := `commands[0].exitCode: must be a number, not the text "0 you ran to verify the work"`
+	if !strings.Contains(got, want) {
+		t.Errorf("problems lack %q:\n%s", want, got)
+	}
+}
+
+// The eval run of 2026-12-05: agents gave a dropped plan step evidence
+// instead of a reason, and the schema said only "validation failed".
+func TestParseNamesTheMissingConditionalField(t *testing.T) {
+	t.Parallel()
+	text := report.Begin + "\n```yaml\n" + `version: 1
+status: BLOCKED
+task: {id: T-1, title: x}
+criteria: []
+plan:
+  - {item: Fix it, status: dropped, evidence: no key on this machine}
+removed: []
+unimplemented: []
+disputes: []
+commands: []
+` + "```\n" + report.End + "\n"
+	_, err := report.Parse(text)
+	invalid, ok := errors.AsType[*report.InvalidError](err)
+	if !ok {
+		t.Fatalf("Parse: %v, want *InvalidError", err)
+	}
+	got := strings.Join(invalid.Problems, "\n")
+	if !strings.Contains(got, "/plan/0: missing property") || !strings.Contains(got, "reason") {
+		t.Errorf("problems do not name the missing reason:\n%s", got)
+	}
+}
+
 func TestLocalStartResetsBlocks(t *testing.T) {
 	t.Parallel()
 	local := report.NewLocal(t.TempDir(), t.TempDir())

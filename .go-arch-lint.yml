@@ -12,6 +12,7 @@ vendors:
   mod: {in: golang.org/x/mod/**}
   yaml: {in: sigs.k8s.io/yaml}
   jsonschema: {in: github.com/santhosh-tekuri/jsonschema/v6}
+  text: {in: golang.org/x/text/**}
 
 components:
   root: {in: .}
@@ -61,4 +62,4 @@ deps:
     canUse: [yaml]
   schema:
     mayDependOn: [root]
-    canUse: [yaml, jsonschema]
+    canUse: [yaml, jsonschema, text]
