@@ -1,3 +1,6 @@
 bin/
 *.test
 *.out
+
+# agent-proof build for the plugin evals (see plugin/evals/README.md)
+/plugin/evals/bin/
