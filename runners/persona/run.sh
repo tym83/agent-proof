@@ -72,7 +72,7 @@ case $success_kind in url | text | element | script) ;; *) die "--success-kind m
 [[ -n "$head_sha" ]] || [[ -n "$site_version" ]] || site_version="live $(date -u +%Y-%m-%dT%H:%MZ)"
 [[ -n "$success_description" ]] || success_description="$success_kind check: $success"
 command -v jq > /dev/null || die "jq is required"
-command -v "$claude" > /dev/null || die "claude not found; set CLAUDE"
+claude=$(command -v "$claude") || die "claude not found; set CLAUDE"
 command -v "$agent_proof" > /dev/null || die "agent-proof not found; set AGENT_PROOF"
 
 persona_dir=$(cd "$(dirname "${personas[0]}")" && pwd)
@@ -98,6 +98,8 @@ schema=$(cat "$root/schemas/persona-report.v1.json")
 goal_slug=$(printf '%s' "$goal" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | cut -c1-40 | sed 's/-$//')
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$out"
+# Absolute, because claude runs from each run directory (see below).
+out=$(cd "$out" && pwd -P)
 missing=0
 
 for p in "${personas[@]}"; do
@@ -151,7 +153,10 @@ $schema"
     [[ -z "$model" ]] || claude_args+=(--model "$model")
 
     echo "run $run_id"
-    if ! "$claude" "${claude_args[@]}" > "$dir/claude.json" 2> "$dir/claude.err"; then
+    # Playwright MCP saves a screenshot with a bare file name relative to its
+    # working directory, not to --output-dir, so claude (and the MCP server it
+    # starts) runs from the run directory.
+    if ! (cd "$dir" && "$claude" "${claude_args[@]}") > "$dir/claude.json" 2> "$dir/claude.err"; then
       echo "  claude failed; see $dir/claude.err" >&2
       missing=$((missing + 1))
       continue
