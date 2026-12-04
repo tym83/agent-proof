@@ -1,0 +1,64 @@
+# Module boundaries of agent-proof (design 0001, "Layout"). Rules depend on
+# git only through internal/diff, on GitHub only through internal/approval,
+# and the language analyzers depend on nothing in the module.
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: false
+excludeFiles:
+  - "^.*_test\\.go$"
+
+vendors:
+  mod: {in: golang.org/x/mod/**}
+  yaml: {in: sigs.k8s.io/yaml}
+  jsonschema: {in: github.com/santhosh-tekuri/jsonschema/v6}
+
+components:
+  root: {in: .}
+  main: {in: cmd/agent-proof}
+  adopt: {in: internal/adopt}
+  approval: {in: internal/approval}
+  check: {in: internal/check}
+  diff: {in: internal/diff}
+  gittest: {in: internal/diff/gittest}
+  engine: {in: internal/engine}
+  evidence: {in: internal/evidence}
+  finding: {in: internal/finding}
+  golang: {in: internal/lang/golang}
+  typescript: {in: internal/lang/typescript}
+  actions: {in: internal/lang/actions}
+  kube: {in: internal/lang/kube}
+  policy: {in: internal/policy}
+  report: {in: internal/report}
+  rules: {in: internal/rules}
+  schema: {in: internal/schema}
+
+commonComponents:
+  - finding
+
+deps:
+  main:
+    mayDependOn: [root, adopt, approval, check, engine, evidence, policy, report, rules]
+  check:
+    mayDependOn: [approval, diff, evidence, golang, typescript, actions, kube, policy, report]
+  engine:
+    mayDependOn: [approval, check, diff, evidence, golang, policy, report]
+  evidence:
+    mayDependOn: [golang, policy, report, schema]
+  golang:
+    canUse: [mod]
+  actions:
+    canUse: [yaml]
+  kube:
+    canUse: [yaml]
+  policy:
+    mayDependOn: [schema]
+    canUse: [yaml]
+  report:
+    mayDependOn: [schema]
+    canUse: [yaml]
+  rules:
+    canUse: [yaml]
+  schema:
+    mayDependOn: [root]
+    canUse: [yaml, jsonschema]

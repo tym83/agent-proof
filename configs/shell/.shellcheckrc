@@ -1,0 +1,9 @@
+# agent-proof ShellCheck configuration (research/02-clean-code.md, SH2).
+# Every optional check is on. A `# shellcheck disable=SCxxxx` must carry a reason
+# on the same line; agent-proof finding AP-SUPP-001 reports one without it.
+enable=all
+# Braces around every variable add noise without catching bugs; keep the style choice to shfmt.
+disable=SC2250
+# Follow `source` statements relative to the script, so sourced helpers are checked too.
+external-sources=true
+source-path=SCRIPTDIR

@@ -1,0 +1,14 @@
+# config prints each value with its source.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec agent-proof config
+stdout 'approvers +\[7\]'
+stdout 'from .agent-proof.yaml@'
+stdout 'limits.prChangedLines +400'
+stdout 'from built-in default'
+
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+approvers: [7]

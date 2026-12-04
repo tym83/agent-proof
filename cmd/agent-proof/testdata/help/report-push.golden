@@ -1,0 +1,11 @@
+Usage: agent-proof report push [flags]
+
+publish .git/agent-proof/report.md to the pull request body
+
+Validates the local report and replaces the report block in the body of the
+current branch's pull request, keeping the rest of the body. Uses the gh
+command.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")

@@ -1,0 +1,11 @@
+# "It's not X, it's Y" and "not only X but also Y" (textbook 4.5, chapter 10).
+# A real contrast is fine; review each hit.
+extends: existence
+message: "Check this contrast ('%s'): state Y directly unless someone really claims X."
+level: suggestion
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:it|this|that)(?:''s| is) not (?:just |only |about )?[^.;]{1,60}[,;—–-] ?(?:it|this|that)(?:''s| is)\b'
+  - '\b(?:isn''t|aren''t) just\b'
+  - '\bnot only\b[^.]{1,80}\bbut(?: also)?\b'

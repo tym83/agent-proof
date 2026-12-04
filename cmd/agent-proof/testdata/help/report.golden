@@ -1,0 +1,25 @@
+Usage: agent-proof report [flags]
+
+validate the acceptance report against the schema and the evidence (AP-REPORT)
+
+Runs the report rules on base..head with the policy of the base commit.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --api-url URL
+        GitHub API URL; default: $GITHUB_API_URL or https://api.github.com
+  --base revision
+        base revision; default: the merge base with the remote default branch
+  --head revision
+        head revision; default: HEAD
+  -o format
+        output format: text, json or github (default "text")
+  --pr number
+        pull request number; reads its body and reviews through the GitHub API
+  --repo owner/name
+        owner/name of the repository; default: $GITHUB_REPOSITORY
+  --report file
+        read the acceptance report from this file; default: the pull request body with --pr, else .git/agent-proof/report.md
+  --test-json file
+        file with the go test -json output of the head, to compare test totals

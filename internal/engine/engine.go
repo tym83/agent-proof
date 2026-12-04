@@ -1,0 +1,434 @@
+// Package engine runs agent-proof for a revision range: it resolves the
+// revisions through internal/diff, loads the base policy, the report, the
+// test runs and the GitHub state, runs the selected checks, applies owner
+// decisions and builds the result and evidence. The CLI only parses flags and
+// prints what the engine returns.
+package engine
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
+	"time"
+
+	"github.com/tym83/agent-proof/internal/approval"
+	"github.com/tym83/agent-proof/internal/check"
+	"github.com/tym83/agent-proof/internal/diff"
+	"github.com/tym83/agent-proof/internal/evidence"
+	"github.com/tym83/agent-proof/internal/finding"
+	"github.com/tym83/agent-proof/internal/lang/golang"
+	"github.com/tym83/agent-proof/internal/policy"
+	"github.com/tym83/agent-proof/internal/report"
+)
+
+// UsageError is a mistake in how the command was called; the CLI exits 2.
+type UsageError struct {
+	Msg string
+}
+
+func (e *UsageError) Error() string { return e.Msg }
+
+// Options select what one run looks at.
+type Options struct {
+	// Command names the CLI command, for the reproduce line.
+	Command string
+	Dir     string
+	// Base and Head are revisions; empty Base means the merge base with the
+	// remote default branch, empty Head means HEAD.
+	Base, Head string
+	// Worktree judges the working tree, including uncommitted and untracked
+	// files, instead of a head commit.
+	Worktree bool
+	// Families limits the run to rule families; nil runs every rule.
+	Families []string
+
+	TestJSON     string
+	BaseTestJSON string
+	Coverage     string
+	// BugFix forces AP-TEST-006; it is also set by a pull request title of
+	// the form "fix: ..." or "fix(scope): ...".
+	BugFix bool
+
+	// ReportFile reads the report from a file; LocalReport reads
+	// .git/agent-proof/report.md. A pull request body wins over both.
+	ReportFile  string
+	LocalReport bool
+
+	Repo   string
+	PR     int
+	GitHub approval.GitHub
+
+	Now     time.Time
+	Version string
+	Commit  string
+}
+
+// Outcome is the result of a run.
+type Outcome struct {
+	Result   finding.Result
+	Evidence evidence.Evidence
+	// Report is the parsed report, or nil when it is missing or invalid.
+	Report *report.Report
+	// Notes are diagnostics for stderr.
+	Notes []string
+}
+
+// Run judges a revision range.
+func Run(ctx context.Context, opts Options) (*Outcome, error) {
+	if opts.PR > 0 && (opts.GitHub == nil || opts.Repo == "") {
+		return nil, &UsageError{Msg: "--pr needs GITHUB_REPOSITORY (or --repo) and a token in GH_TOKEN or GITHUB_TOKEN"}
+	}
+	if opts.Now.IsZero() {
+		opts.Now = time.Now()
+	}
+	repo, err := diff.Open(ctx, opts.Dir)
+	if err != nil {
+		return nil, err
+	}
+	pr, err := pullRequest(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	r, err := resolve(ctx, repo, opts)
+	if err != nil {
+		return nil, err
+	}
+	defer r.close()
+
+	in := &check.Input{
+		Changes:    r.changes,
+		Base:       check.NewRevision(r.baseTree),
+		Head:       check.NewRevision(r.headTree),
+		HeadCommit: r.headCommit,
+		Policy:     r.policy,
+		BugFix:     opts.BugFix || pr != nil && fixTitle.MatchString(pr.Title),
+		Now:        opts.Now,
+	}
+	o := &Outcome{}
+	reportText, err := loadReport(ctx, repo, opts, pr, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := loadRuns(opts, in); err != nil {
+		return nil, err
+	}
+	if in.RepoRules, err = repoRules(ctx, opts, pr); err != nil {
+		return nil, err
+	}
+
+	findings, rules, err := runChecks(in, opts)
+	if err != nil {
+		return nil, err
+	}
+	finding.AssignIDs(findings)
+	if pr != nil {
+		notes, err := applyReviews(ctx, opts, pr, r, findings)
+		if err != nil {
+			return nil, err
+		}
+		o.Notes = append(o.Notes, notes...)
+	}
+	o.Notes = append(o.Notes, revisionNotes(in, r.policy, opts.Now)...)
+
+	o.Report = in.Report
+	o.Result = finding.NewResult(opts.Version, opts.Command, r.baseCommit, r.headName(), findings,
+		reproduce(opts, r))
+	o.Evidence = buildEvidence(opts, r, in, rules, o, reportText)
+	if opts.Coverage != "" {
+		cov, err := diffCoverage(opts.Coverage, in)
+		if err != nil {
+			return nil, err
+		}
+		o.Evidence.Coverage = cov
+	}
+	return o, nil
+}
+
+// pullRequest reads the pull request named by --pr, or returns nil.
+func pullRequest(ctx context.Context, opts Options) (*approval.PullRequest, error) {
+	if opts.PR <= 0 {
+		return nil, nil
+	}
+	p, err := opts.GitHub.PullRequest(ctx, opts.Repo, opts.PR)
+	if err != nil {
+		return nil, fmt.Errorf("read pull request #%d: %w", opts.PR, err)
+	}
+	return &p, nil
+}
+
+// revisionNotes reports head files that did not parse and disables of the
+// policy that have expired.
+func revisionNotes(in *check.Input, p *policy.Policy, now time.Time) []string {
+	var notes []string
+	for _, problem := range in.Head.Problems() {
+		notes = append(notes, "head: "+problem)
+	}
+	for _, d := range p.Expired(now) {
+		notes = append(notes, fmt.Sprintf("disable of %s expired on %s and no longer applies", d.Rule, d.Until))
+	}
+	return notes
+}
+
+// repoRules reads the rules of the pull request's base branch for
+// AP-REPO-001. It returns nil when there is no pull request to read them for.
+func repoRules(ctx context.Context, opts Options, pr *approval.PullRequest) ([]approval.Rule, error) {
+	if pr == nil || pr.BaseRef == "" || opts.GitHub == nil || !wants(opts.Families, check.FamilyRepo) {
+		return nil, nil
+	}
+	rules, err := opts.GitHub.BranchRules(ctx, opts.Repo, pr.BaseRef)
+	if err != nil {
+		return nil, fmt.Errorf("read rules of branch %s: %w", pr.BaseRef, err)
+	}
+	return append([]approval.Rule{}, rules...), nil
+}
+
+// applyReviews applies approver reviews to the findings and returns notes on
+// approvals that matched nothing and on a pull request head this run did not
+// judge.
+func applyReviews(ctx context.Context, opts Options, pr *approval.PullRequest, r *resolved, findings []finding.Finding) ([]string, error) {
+	reviews, err := opts.GitHub.Reviews(ctx, opts.Repo, opts.PR)
+	if err != nil {
+		return nil, fmt.Errorf("read reviews of pull request #%d: %w", opts.PR, err)
+	}
+	var notes []string
+	for _, id := range finding.Apply(findings, approval.Decisions(reviews, r.policy.Config.Approvers, r.headCommit)) {
+		notes = append(notes, "approval of "+id+" matches no finding of this head commit")
+	}
+	if pr.HeadSHA != "" && pr.HeadSHA != r.headCommit {
+		notes = append(notes, fmt.Sprintf("pull request head is %s, this run judged %s; approvals count for %s only", pr.HeadSHA, r.headCommit, r.headCommit))
+	}
+	return notes, nil
+}
+
+var fixTitle = regexp.MustCompile(`^fix(\([^)]*\))?!?:`)
+
+// resolved holds the revisions of one run.
+type resolved struct {
+	baseCommit, headCommit, headTreeName string
+	baseTree, headTree                   *diff.Tree
+	changes                              []diff.Change
+	policy                               *policy.Policy
+}
+
+func (r *resolved) headName() string {
+	if r.headCommit != "" {
+		return r.headCommit
+	}
+	return r.headTreeName
+}
+
+func (r *resolved) close() {
+	for _, t := range []*diff.Tree{r.baseTree, r.headTree} {
+		if t != nil {
+			_ = t.Close()
+		}
+	}
+}
+
+func resolve(ctx context.Context, repo *diff.Repo, opts Options) (*resolved, error) {
+	r := &resolved{}
+	headRef := opts.Head
+	if headRef == "" {
+		headRef = "HEAD"
+	}
+	var err error
+	if opts.Worktree {
+		if r.headTreeName, err = repo.Snapshot(ctx); err != nil {
+			return nil, err
+		}
+	} else if r.headCommit, err = repo.Resolve(ctx, headRef); err != nil {
+		return nil, &UsageError{Msg: err.Error()}
+	}
+	baseRef := opts.Base
+	if baseRef == "" {
+		if baseRef, err = repo.DefaultBase(ctx, headRef); err != nil {
+			return nil, &UsageError{Msg: err.Error()}
+		}
+	}
+	if r.baseCommit, err = repo.Resolve(ctx, baseRef); err != nil {
+		return nil, &UsageError{Msg: err.Error()}
+	}
+	if r.baseTree, err = repo.Tree(ctx, r.baseCommit); err != nil {
+		return nil, err
+	}
+	if r.headTree, err = repo.Tree(ctx, r.headName()); err != nil {
+		r.close()
+		return nil, err
+	}
+	if r.policy, err = policy.Load(r.baseTree.Read, r.baseCommit); err != nil {
+		r.close()
+		return nil, err
+	}
+	if r.changes, err = repo.Changes(ctx, r.baseCommit, r.headName()); err != nil {
+		r.close()
+		return nil, err
+	}
+	return r, nil
+}
+
+// loadReport fills the report fields of the input and returns the text the
+// report was read from.
+func loadReport(ctx context.Context, repo *diff.Repo, opts Options, pr *approval.PullRequest, in *check.Input) (string, error) {
+	var text string
+	switch {
+	case pr != nil:
+		text = pr.Body
+	case opts.ReportFile != "":
+		data, err := os.ReadFile(opts.ReportFile)
+		if err != nil {
+			return "", fmt.Errorf("read report: %w", err)
+		}
+		text = string(data)
+	case opts.LocalReport:
+		local, err := Local(ctx, repo)
+		if err != nil {
+			return "", err
+		}
+		t, ok, err := local.ReadReport()
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			in.ReportLoaded, in.ReportErr = true, report.ErrMissing
+			return "", nil
+		}
+		text = t
+	default:
+		return "", nil
+	}
+	in.ReportLoaded = true
+	in.Report, in.ReportErr = report.Parse(text)
+	var invalid *report.InvalidError
+	if in.ReportErr != nil && !errors.Is(in.ReportErr, report.ErrMissing) && !errors.As(in.ReportErr, &invalid) {
+		return "", in.ReportErr
+	}
+	return text, nil
+}
+
+func loadRuns(opts Options, in *check.Input) error {
+	var err error
+	if opts.TestJSON != "" {
+		if in.HeadRun, err = readRun(opts.TestJSON); err != nil {
+			return err
+		}
+	}
+	if opts.BaseTestJSON != "" {
+		if in.BaseRun, err = readRun(opts.BaseTestJSON); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func readRun(path string) (*golang.TestRun, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("read test run: %w", err)
+	}
+	defer f.Close()
+	run, err := golang.ReadTestRun(f)
+	if err != nil {
+		return nil, fmt.Errorf("read test run %s: %w", path, err)
+	}
+	return run, nil
+}
+
+// ruleState records which rules ran.
+type ruleState struct {
+	enabled      []string
+	disabled     []evidence.Disabled
+	notEvaluated []evidence.NotEvaluated
+}
+
+func runChecks(in *check.Input, opts Options) ([]finding.Finding, ruleState, error) {
+	var (
+		all   []finding.Finding
+		state ruleState
+	)
+	for _, c := range check.All() {
+		if !wants(opts.Families, c.Family) {
+			continue
+		}
+		if d, off := in.Policy.Disabled(c.Rule, in.Now); off {
+			state.disabled = append(state.disabled, evidence.Disabled{Rule: d.Rule, Owner: d.Owner, Until: d.Until, Reason: d.Reason})
+			continue
+		}
+		fs, err := c.Run(in)
+		if skip, ok := errors.AsType[*check.SkipError](err); ok {
+			state.notEvaluated = append(state.notEvaluated, evidence.NotEvaluated{Rule: c.Rule, Reason: skip.Reason})
+			continue
+		}
+		if err != nil {
+			return nil, ruleState{}, fmt.Errorf("%s: %w", c.Rule, err)
+		}
+		state.enabled = append(state.enabled, c.Rule)
+		all = append(all, fs...)
+	}
+	return all, state, nil
+}
+
+func wants(families []string, family string) bool {
+	return families == nil || slices.Contains(families, family)
+}
+
+func reproduce(opts Options, r *resolved) string {
+	cmd := fmt.Sprintf("agent-proof@%s %s --base %s", opts.Version, opts.Command, short(r.baseCommit))
+	if r.headCommit != "" {
+		cmd += " --head " + short(r.headCommit)
+	} else {
+		cmd += " (working tree)"
+	}
+	return cmd
+}
+
+func buildEvidence(opts Options, r *resolved, in *check.Input, rules ruleState, o *Outcome, reportText string) evidence.Evidence {
+	ev := evidence.Evidence{
+		SchemaVersion: evidence.SchemaVersion,
+		Tool:          evidence.Tool{Version: opts.Version, Commit: opts.Commit},
+		Repository:    opts.Repo,
+		PullRequest:   opts.PR,
+		Base:          r.baseCommit,
+		Head:          r.headName(),
+		Policy:        r.policy.Source,
+		Rules:         evidence.Rules{Enabled: rules.enabled, Disabled: rules.disabled, NotEvaluated: rules.notEvaluated},
+		Report: evidence.ReportState{
+			Present: in.ReportLoaded && !errors.Is(in.ReportErr, report.ErrMissing),
+			Valid:   in.Report != nil,
+		},
+		Findings: o.Result.Findings,
+		Counts:   o.Result.Counts,
+		Verdict:  o.Result.Verdict,
+		Notes:    o.Notes,
+	}
+	if ev.Rules.Enabled == nil {
+		ev.Rules.Enabled = []string{}
+	}
+	if in.Report != nil {
+		ev.Report.Status = string(in.Report.Status)
+	}
+	if reportText != "" {
+		sum := sha256.Sum256([]byte(reportText))
+		ev.Report.BodySHA256 = hex.EncodeToString(sum[:])
+	}
+	if in.HeadRun != nil {
+		t := evidence.SummarizeRun(in.HeadRun)
+		ev.Tests = &t
+	}
+	if in.BaseRun != nil {
+		t := evidence.SummarizeRun(in.BaseRun)
+		ev.BaseRun = &t
+	}
+	return ev
+}
+
+func short(sha string) string {
+	if len(sha) > 12 {
+		return sha[:12]
+	}
+	return sha
+}

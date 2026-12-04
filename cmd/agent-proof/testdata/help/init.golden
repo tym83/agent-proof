@@ -1,0 +1,21 @@
+Usage: agent-proof init [flags]
+
+write the policy, the caller workflow and CODEOWNERS lines; print the ruleset
+
+Detects the languages of the repository and writes .agent-proof.yaml,
+.github/workflows/agent-proof.yml and CODEOWNERS entries for the gate files.
+Existing policy and workflow files are kept unless --force is given. The
+branch ruleset that makes the gate binding is printed with the gh command
+that applies it; init never changes repository settings itself.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --approver ID
+        numeric GitHub user ID allowed to approve findings; repeat or separate with commas
+  --codeowner @login
+        @login or @org/team that owns the gate files in CODEOWNERS
+  --force
+        overwrite an existing policy and workflow
+  --ref SHA
+        agent-proof commit SHA the caller workflow pins; default: the commit of this binary

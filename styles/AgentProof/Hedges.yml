@@ -1,0 +1,14 @@
+# Intensifiers and hedges that usually do no work (textbook chapter 10, pass 4).
+extends: existence
+message: "Delete '%s' unless the sentence changes meaning without it."
+level: suggestion
+ignorecase: true
+tokens:
+  - very
+  - really
+  - quite
+  - basically
+  - actually
+  - truly
+  - incredibly
+  - extremely

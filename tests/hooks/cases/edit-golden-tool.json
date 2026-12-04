@@ -1,0 +1,1 @@
+{"session_id":"test","transcript_path":"/dev/null","cwd":"__REPO__","permission_mode":"default","hook_event_name":"PreToolUse","tool_name":"Edit","tool_input":{"file_path":"__REPO__/internal/controller/testdata/reconcile.golden","old_string":"3","new_string":"2"},"tool_use_id":"toolu_test"}

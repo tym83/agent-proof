@@ -1,0 +1,154 @@
+# Reusable workflow: the agent-proof gate for any repository.
+#
+# It runs `agent-proof verdict` on a pull request with the policy read from
+# the base commit, using a released CLI whose build provenance is verified
+# before it runs. The caller grants `contents: read` and `pull-requests: read`
+# (the CLI reads the PR body and reviews); no secrets are passed.
+#
+# Caller (see docs/design/0001-agent-proof.md):
+#
+#   on:
+#     pull_request:
+#       types: [opened, synchronize, reopened, edited, ready_for_review]
+#     pull_request_review:
+#       types: [submitted, dismissed]
+#   permissions: {}
+#   jobs:
+#     go:
+#       permissions: {contents: read}
+#       uses: tym83/agent-proof/.github/workflows/go.yml@<sha> # v0.1.0
+#     verdict:
+#       needs: [go]
+#       if: ${{ always() }}   # a skipped required check counts as passed
+#       permissions: {contents: read, pull-requests: read}
+#       uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.1.0
+#       with:
+#         go-tests: agent-proof-go-tests
+name: agent-proof acceptance
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          agent-proof CLI version to download and verify. Defaults to the
+          version this workflow was released with. The caller workflow is a
+          gate file, so changing it needs the owner's approval.
+        type: string
+        required: false
+        default: "0.1.0"
+      go-tests:
+        description: >-
+          Name of the artifact uploaded by go.yml in the same run (head.json,
+          base.json, cover.out). When set, the artifact must exist: the verdict
+          fails with exit code 3 if the test job did not produce it. Leave
+          empty for repositories without go.yml.
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  verdict:
+    name: verdict
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # the CLI reads the PR body (report) and reviews (approvals)
+    steps:
+      - name: Check the triggering event
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          case "$EVENT" in
+            pull_request|pull_request_review) ;;
+            *)
+              echo "::error title=agent-proof::acceptance.yml judges pull requests; it was called from '$EVENT'. Call it from pull_request and pull_request_review."
+              exit 2
+              ;;
+          esac
+
+      - name: Check out the pull request head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download and verify agent-proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=agent-proof::input 'version' must be a release version such as 0.1.0, got '$VERSION'"
+            exit 2
+          fi
+          case "$RUNNER_OS/$RUNNER_ARCH" in
+            Linux/X64) platform=linux_amd64 ;;
+            Linux/ARM64) platform=linux_arm64 ;;
+            macOS/X64) platform=darwin_amd64 ;;
+            macOS/ARM64) platform=darwin_arm64 ;;
+            *) echo "::error title=agent-proof::no agent-proof build for $RUNNER_OS/$RUNNER_ARCH"; exit 3 ;;
+          esac
+          dir="$RUNNER_TEMP/agent-proof"
+          asset="agent-proof_${VERSION}_${platform}"
+          mkdir -p "$dir"
+          gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+          gh attestation verify "$dir/$asset" \
+            --repo tym83/agent-proof \
+            --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$VERSION" \
+            --deny-self-hosted-runners
+          install -m 0755 "$dir/$asset" "$dir/agent-proof"
+          "$dir/agent-proof" version
+
+      - name: Download test results from go.yml
+        if: ${{ inputs.go-tests != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.go-tests }}
+          path: ${{ runner.temp }}/go-tests
+
+      - name: Run the verdict
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GO_TESTS: ${{ inputs.go-tests }}
+        run: |
+          set -uo pipefail
+          args=(verdict --base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER"
+                --evidence "$RUNNER_TEMP/evidence.json" -o github)
+          if [ -n "$GO_TESTS" ]; then
+            results="$RUNNER_TEMP/go-tests"
+            if [ ! -s "$results/head.json" ]; then
+              echo "::error title=agent-proof::the go test job did not produce head.json; the verdict cannot judge test results"
+              exit 3
+            fi
+            args+=(--test-json "$results/head.json")
+            [ -f "$results/base.json" ] && args+=(--base-test-json "$results/base.json")
+            [ -f "$results/cover.out" ] && args+=(--coverage "$results/cover.out")
+          fi
+          "$RUNNER_TEMP/agent-proof/agent-proof" "${args[@]}"
+          rc=$?
+          case "$rc" in
+            0) ;;
+            1) echo "::error title=agent-proof::findings need fixing or the owner's approval for this head commit" ;;
+            2) echo "::error title=agent-proof::usage error in the verdict call (exit 2); this is a bug in the workflow or the caller" ;;
+            *) echo "::error title=agent-proof::infrastructure error (exit $rc); re-run the job" ;;
+          esac
+          exit "$rc"
+
+      - name: Upload evidence
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-proof-evidence
+          path: ${{ runner.temp }}/evidence.json
+          if-no-files-found: warn
+          retention-days: 30

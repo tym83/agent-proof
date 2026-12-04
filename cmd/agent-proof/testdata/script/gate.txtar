@@ -1,0 +1,61 @@
+# task start writes a WIP report and clears the Stop hook counter.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+mkdir .git/agent-proof
+cp stop-blocks .git/agent-proof/stop-blocks
+exec agent-proof task start brief.md
+stdout 'Started a new task'
+! exists .git/agent-proof/stop-blocks
+grep 'status: WIP' .git/agent-proof/report.md
+grep 'id: "KP-7"' .git/agent-proof/report.md
+
+# gate judges the working tree, including untracked files, against main.
+cp stub.go pkg/calc/sub.go
+! exec agent-proof gate --base main -o json
+stdout '"status": "WIP"'
+stdout '"rule": "AP-STUB-001"'
+stdout '"ownerOnly": false'
+
+# A gate-file change only the owner can clear does not block once listed.
+rm pkg/calc/sub.go
+cp Makefile.new Makefile
+! exec agent-proof gate --base main -o json
+stdout '"rule": "AP-GATE-001"'
+stdout '"ownerOnly": true'
+stdout '"listedInReport": false'
+
+# set-status rewrites the status line.
+exec agent-proof report set-status unresolved
+grep 'status: UNRESOLVED' .git/agent-proof/report.md
+! exec agent-proof report set-status maybe
+stderr 'unknown status'
+
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- Makefile --
+test:
+	go test ./...
+-- Makefile.new --
+test:
+	true
+-- pkg/calc/calc.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return a + b }
+-- stub.go --
+package calc
+
+// Sub returns a-b.
+func Sub(a, b int) int { panic("not implemented") }
+-- stop-blocks --
+2 0123456789ab
+-- brief.md --
+# Brief KP-7: Subtraction
+
+## Acceptance criteria
+
+R1. WHEN Sub(3, 1) is called THE package SHALL return 2.

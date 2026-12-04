@@ -1,0 +1,18 @@
+# Advertising adjectives (textbook 4.1, 4.4, chapter 10 "Hype adjectives").
+extends: existence
+message: "Remove the hype word '%s'; give the version, the number, or what changed."
+level: error
+ignorecase: true
+tokens:
+  - revolutionary
+  - game-chang(?:er|ing)
+  - cutting-edge
+  - state-of-the-art
+  - world-class
+  - best-in-class
+  - next-gen(?:eration)?
+  - blazing(?:ly)?[- ]fast
+  - silver bullet
+  - north star
+  - moving the needle
+  - low-hanging fruit

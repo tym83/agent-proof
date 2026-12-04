@@ -1,0 +1,1 @@
+{"status":"DONE","findings":[{"id":"7c1e04","rule":"AP-GATE-001","file":"Makefile","line":12,"message":"gate file changed (target test)","fix":"the owner approves it in CI","ownerOnly":true,"listedInReport":false}]}

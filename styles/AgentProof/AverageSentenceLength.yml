@@ -1,0 +1,6 @@
+# Average sentence length of the whole document (textbook 2.4).
+extends: metric
+message: "Average sentence length is %s words; aim for under 22 and vary it."
+level: suggestion
+formula: words / sentences
+condition: "> 22"

@@ -1,0 +1,8 @@
+# "Allows to do" has no object in English (textbook 11.2).
+extends: existence
+message: "'%s' needs an object: 'lets you <verb>', 'allows users to <verb>', or 'makes it possible to <verb>'."
+level: warning
+ignorecase: true
+nonword: true
+tokens:
+  - '\b(?:allows?|allowed|allowing|permits?|enables?) to [a-z]+\b'

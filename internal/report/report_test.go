@@ -1,0 +1,155 @@
+package report_test
+
+import (
+	"errors"
+	"os"
+	"strings"
+	"testing"
+
+	"sigs.k8s.io/yaml"
+
+	"github.com/tym83/agent-proof/internal/report"
+)
+
+func validBlock(t *testing.T) string {
+	t.Helper()
+	data, err := os.ReadFile("../../schemas/examples/acceptance-report.valid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := yaml.JSONToYAML(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report.Begin + "\n```yaml\n" + string(doc) + "```\n" + report.End
+}
+
+func TestParse(t *testing.T) {
+	t.Parallel()
+	r, err := report.Parse("Intro.\n\n" + validBlock(t) + "\n\nTrailer.")
+	if err != nil {
+		t.Fatalf("valid example: %v", err)
+	}
+	if r.Status != report.Done || r.Task.ID != "KP-142" || len(r.Criteria) != 2 {
+		t.Errorf("parsed %+v", r)
+	}
+
+	invalid, err := os.ReadFile("../../schemas/examples/acceptance-report.invalid.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = report.Parse(report.Begin + "\n```yaml\n" + string(invalid) + "```\n" + report.End)
+	var ie *report.InvalidError
+	if !errors.As(err, &ie) || len(ie.Problems) == 0 {
+		t.Errorf("invalid example: want InvalidError with problems, got %v", err)
+	}
+}
+
+func TestExtract(t *testing.T) {
+	t.Parallel()
+	block := validBlock(t)
+	tests := map[string]struct {
+		body    string
+		missing bool
+		invalid bool
+	}{
+		"no block":              {body: "Just text.", missing: true},
+		"two blocks":            {body: block + "\n" + block, invalid: true},
+		"begin without end":     {body: report.Begin + "\n```yaml\nversion: 1\n```\n", invalid: true},
+		"block in a code fence": {body: "~~~\n" + block + "\n~~~\n", missing: true},
+		// HTML ends the comment at the first -->, which is the begin marker's,
+		// so the begin marker is hidden and the end marker is not.
+		"markers split by an HTML comment": {body: "<!--\n" + block + "\n-->\n", invalid: true},
+		"quoted block and a real one":      {body: "~~~\n" + block + "\n~~~\n\n" + block},
+		"no yaml fence":                    {body: report.Begin + "\nstatus: DONE\n" + report.End, invalid: true},
+	}
+	for name, tc := range tests {
+		_, err := report.Extract(tc.body)
+		switch {
+		case tc.missing && !errors.Is(err, report.ErrMissing):
+			t.Errorf("%s: want ErrMissing, got %v", name, err)
+		case tc.invalid && (err == nil || errors.Is(err, report.ErrMissing)):
+			t.Errorf("%s: want a format error, got %v", name, err)
+		case !tc.missing && !tc.invalid && err != nil:
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestReplaceAndSetStatus(t *testing.T) {
+	t.Parallel()
+	block := validBlock(t)
+	body := "Summary of the change.\n\n" + strings.Replace(block, "status: DONE", "status: WIP", 1) + "\n\nFooter."
+	got := report.Replace(body, block)
+	if !strings.HasPrefix(got, "Summary of the change.") || !strings.HasSuffix(got, "Footer.") || strings.Count(got, report.Begin) != 1 {
+		t.Errorf("Replace kept the wrong parts:\n%s", got)
+	}
+	if appended := report.Replace("Only text.", block); !strings.HasPrefix(appended, "Only text.") || !strings.Contains(appended, report.Begin) {
+		t.Errorf("Replace did not append the block:\n%s", appended)
+	}
+
+	updated, err := report.SetStatus(block, report.Unresolved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := report.Parse(updated)
+	if err != nil {
+		t.Fatalf("report after SetStatus: %v", err)
+	}
+	if r.Status != report.Unresolved {
+		t.Errorf("status %s", r.Status)
+	}
+}
+
+func TestBriefAndTemplate(t *testing.T) {
+	t.Parallel()
+	brief := `# Brief KP-7: Retries back off exponentially
+
+## Acceptance criteria
+
+R1. WHEN a pull fails THE controller SHALL retry after 1, 2 and 4 seconds.
+R2. WHEN retries are exhausted THE controller SHALL set Ready=False.
+
+## Plan
+
+1. Add a backoff helper. Check: unit test.
+2. Use it in the reconciler.
+`
+	b, err := report.ParseBrief("docs/briefs/KP-7.md", brief)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.ID != "KP-7" || b.Title != "Retries back off exponentially" || len(b.Criteria) != 2 || len(b.Plan) != 2 || b.Plan[0] != "Add a backoff helper" {
+		t.Errorf("brief %+v", b)
+	}
+	tmpl := report.Template(b)
+	r, err := report.Parse(tmpl)
+	if err != nil {
+		t.Fatalf("template does not validate: %v\n%s", err, tmpl)
+	}
+	if r.Status != report.WIP || r.Task.ID != "KP-7" || len(r.Criteria) != 2 {
+		t.Errorf("template report %+v", r)
+	}
+}
+
+func TestLocalStartResetsBlocks(t *testing.T) {
+	t.Parallel()
+	local := report.NewLocal(t.TempDir())
+	if err := os.MkdirAll(local.Dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	stop := local.Dir + "/" + report.StopBlocksFile
+	if err := os.WriteFile(stop, []byte("2 abc,def\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := local.Start(report.Brief{ID: "T-1", Title: "x", Path: "b.md"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(stop); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("stop-blocks not deleted: %v", err)
+	}
+	text, ok, err := local.ReadReport()
+	if err != nil || !ok || !strings.Contains(text, report.Begin) {
+		t.Errorf("report not written: ok=%v err=%v", ok, err)
+	}
+}

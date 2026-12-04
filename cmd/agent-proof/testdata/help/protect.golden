@@ -1,0 +1,17 @@
+Usage: agent-proof protect [flags]
+
+gate files, policy, CI harness and suppressions (AP-GATE, AP-CI, AP-SUPP)
+
+Runs the protect rules on base..head with the policy of the base commit.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --base revision
+        base revision; default: the merge base with the remote default branch
+  --check
+        instead of a range, check the given paths and print <rule>\t<kind>\t<path> for each gate or golden file
+  --head revision
+        head revision; default: HEAD
+  -o format
+        output format: text, json or github (default "text")

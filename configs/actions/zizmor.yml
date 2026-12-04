@@ -1,0 +1,13 @@
+# agent-proof zizmor configuration (research/06-security.md, CI rules 1-9).
+# Run: zizmor --config zizmor.yml --persona regular .github/
+# Every audit stays on; this file only tightens the defaults.
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Every action, including actions/* and github/*, is pinned to a full commit SHA.
+        "*": hash-pin
+  dependabot-cooldown:
+    config:
+      # Wait a week before taking a new release, so a compromised one is usually caught first.
+      days: 7
