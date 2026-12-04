@@ -6,7 +6,7 @@
 # turns the position bias of the stub into ties. The real `claude -p` is not
 # run here.
 #
-# Needs node, jq and runners/web/node_modules (for the YAML parser).
+# Needs node and jq.
 # Usage: runners/art-director/test/run-test.sh
 set -euo pipefail
 
@@ -25,6 +25,14 @@ fail() {
 mkdir -p "$work/refs"
 printf 'SUBJECT' > "$work/subject.png"
 for id in exercism-home khan-academy-home govuk-home; do printf 'REF %s' "$id" > "$work/refs/$id-1280.png"; done
+# What capture.mjs writes: one entry per reference and width, with its metadata.
+jq -n '{captured: [
+  {id: "exercism-home", product: "Exercism", url: "https://exercism.org/", siteTypes: ["education"], chosen: "2026-12-04", width: 1280, at: "2026-12-04T10:00:00Z"},
+  {id: "khan-academy-home", product: "Khan Academy", url: "https://www.khanacademy.org/", siteTypes: ["education"], chosen: "2026-12-04", width: 1280, at: "2026-12-04T10:00:00Z"},
+  {id: "govuk-home", product: "GOV.UK", url: "https://www.gov.uk/", siteTypes: ["docs", "education"], chosen: "2026-12-04", width: 1280, at: "2026-12-04T10:00:00Z"},
+  {id: "linear-home", product: "Linear", url: "https://linear.app/", siteTypes: ["devtool"], chosen: "2026-12-04", width: 1280, at: "2026-12-04T10:00:00Z"},
+  {id: "exercism-home", product: "Exercism", url: "https://exercism.org/", siteTypes: ["education"], chosen: "2026-12-04", width: 360, at: "2026-12-04T10:00:00Z"}
+]}' > "$work/refs/captured.json"
 args=(--subject "$work/subject.png" --name "fixture page" --site-type education --reference-dir "$work/refs" --runs 3)
 
 rc=0
@@ -60,6 +68,13 @@ STUB_MODE=garbage "$root/runners/art-director/run.sh" "${args[@]}" --out "$work/
 [[ "$rc" -eq 3 ]] || fail "garbage run: exit $rc, want 3"
 grep -q '6 call(s) produced no verdict' "$work/bad.log" || fail "want the six calls of run 2 counted; log in $work/bad.log"
 jq -e '(.missing | length) == 6' "$work/bad/art-director-report.json" > /dev/null || fail "the report must list the missing calls"
+
+# --reference narrows the set to the named references.
+rc=0
+"$root/runners/art-director/run.sh" "${args[@]}" --runs 1 --reference govuk-home --out "$work/one" > "$work/one.log" 2>&1 || rc=$?
+[[ "$rc" -eq 0 ]] || fail "--reference: exit $rc, want 0"
+calls=$(find "$work/one" -name meta.json | wc -l)
+[[ "$calls" -eq 2 ]] || fail "--reference govuk-home --runs 1: want 2 calls, got $calls"
 
 # Usage errors exit 2.
 rc=0

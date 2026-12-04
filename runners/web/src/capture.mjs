@@ -2,7 +2,8 @@
 // V-22): the first screen and the full page of each URL at each width, in
 // the light theme, after the network is quiet. Writes captured.json with the
 // URL, the width and the time of every picture, so a frozen set says when it
-// was taken.
+// was taken. For references it also copies their metadata (product, site
+// types, date chosen), which runners/art-director/run.sh reads from there.
 //
 // Usage:
 //   node src/capture.mjs --out <dir> --url <url> --name <id> [--widths 360,1280]
@@ -40,7 +41,13 @@ if (widths.some((w) => !Number.isInteger(w) || w < 200)) {
 let targets = [];
 if (o.references) {
   const doc = parse(readFileSync(o.references, 'utf8'));
-  targets = doc.references.map((r) => ({ id: r.id, url: r.url }));
+  targets = doc.references.map((r) => ({
+    id: r.id,
+    url: r.url,
+    product: r.product,
+    siteTypes: r.siteTypes ?? [],
+    chosen: String(r.chosen),
+  }));
 } else {
   if (!/^[a-z0-9-]+$/.test(o.name)) {
     console.error('capture.mjs: --name must be lowercase letters, digits and dashes');
@@ -65,7 +72,7 @@ for (const t of targets) {
       const file = join(o.out, `${t.id}-${width}.png`);
       await page.screenshot({ path: file, animations: 'disabled' });
       await page.screenshot({ path: join(o.out, `${t.id}-${width}-full.png`), fullPage: true, animations: 'disabled' });
-      captured.push({ id: t.id, url: t.url, width, height, file: `${t.id}-${width}.png`, at: new Date().toISOString() });
+      captured.push({ ...t, width, height, file: `${t.id}-${width}.png`, at: new Date().toISOString() });
       console.log(`captured ${t.id} at ${width} px`);
     } catch (err) {
       failed++;

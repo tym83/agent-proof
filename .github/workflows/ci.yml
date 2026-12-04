@@ -177,14 +177,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The runner's preinstalled Node is enough: no dependency beyond the
-      # kit's YAML parser.
+      # The runner's preinstalled Node and jq are enough; the runner has no
+      # dependencies.
       - name: Aggregation rules
         run: node --test runners/art-director/test/*.test.mjs
       - name: run.sh with a stub claude
-        run: |
-          npm ci --prefix runners/web --no-audit --no-fund --ignore-scripts
-          runners/art-director/test/run-test.sh
+        run: runners/art-director/test/run-test.sh
 
   stylelint-config:
     name: stylelint config

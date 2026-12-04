@@ -13,7 +13,7 @@ General vision models are weak at ranking interface quality and tend to prefer w
 
 ## Running it
 
-Take the screenshots with the site kit (`npm ci` in `runners/web` first), then run the judgement. It needs `claude` (logged in), `node` and `jq`:
+Take the screenshots with the site kit (`npm ci` in `runners/web` first), then run the judgement anywhere `claude` is logged in; `run.sh` needs only `node` and `jq` besides it:
 
 ```bash
 cd runners/web
@@ -23,6 +23,8 @@ cd ../..
 runners/art-director/run.sh --subject shots/example-home-1280.png --name "example.com home" \
   --site-type devtool --reference-dir refs --runs 3 --max-budget-usd 0.5 --out art-director-runs
 ```
+
+`run.sh` takes the references from `captured.json` in the reference directory, which `capture.mjs` writes with each product's metadata and the time of the picture. It uses every captured reference of the site type at the subject's width, or only those named with `--reference`.
 
 Each call runs in `art-director-runs/<reference>/<model>/run-<n>/<order>/` with the two images, `meta.json`, the raw answer of `claude` and `verdict.json`. `claude -p` runs with the [art-director agent](../../plugin/agents/art-director.md) as its only agent and the Read tool as its only tool; settings files and MCP servers are switched off. `--max-budget-usd` caps the cost of each call.
 

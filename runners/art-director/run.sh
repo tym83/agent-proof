@@ -11,11 +11,14 @@
 #
 # Usage:
 #   runners/art-director/run.sh --subject shots/example-1280.png --name "example.com home" \
-#     --site-type devtool --reference-dir refs [--references runners/art-director/references.yaml] \
-#     [--width 1280] [--runs 3] [--model MODEL ...] [--max-budget-usd N] [--out art-director-runs]
+#     --site-type devtool --reference-dir refs [--reference ID ...] [--width 1280] [--runs 3] \
+#     [--model MODEL ...] [--max-budget-usd N] [--out art-director-runs]
 #
-# --reference-dir holds <id>-<width>.png for each reference, as
-# runners/web/src/capture.mjs writes them.
+# --reference-dir is a directory written by
+#   node runners/web/src/capture.mjs --references runners/art-director/references.yaml --out refs
+# with <id>-<width>.png per reference and captured.json, which carries each
+# reference's product, URL, site types and dates. Without --reference, every
+# captured reference of the site type is used.
 #
 # Environment: CLAUDE (default claude), NODE (default node).
 #
@@ -38,16 +41,17 @@ die() {
   exit 2
 }
 
-subject='' name='' site_type='' reference_dir='' references="$here/references.yaml"
+subject='' name='' site_type='' reference_dir=''
 width=1280 runs=3 out=art-director-runs budget=''
 models=()
+only=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --subject) subject=${2:?}; shift 2 ;;
     --name) name=${2:?}; shift 2 ;;
     --site-type) site_type=${2:?}; shift 2 ;;
     --reference-dir) reference_dir=${2:?}; shift 2 ;;
-    --references) references=${2:?}; shift 2 ;;
+    --reference) only+=("${2:?}"); shift 2 ;;
     --width) width=${2:?}; shift 2 ;;
     --runs) runs=${2:?}; shift 2 ;;
     --model) models+=("${2:?}"); shift 2 ;;
@@ -62,7 +66,7 @@ done
 [[ -n "$name" ]] || die "--name must say what the subject is"
 [[ $site_type =~ ^[a-z-]+$ ]] || die "--site-type must name a site type of the references, such as devtool"
 [[ -d "$reference_dir" ]] || die "--reference-dir must be a directory of reference screenshots"
-[[ -f "$references" ]] || die "--references $references does not exist"
+[[ -f "$reference_dir/captured.json" ]] || die "$reference_dir has no captured.json; capture the references with runners/web/src/capture.mjs"
 [[ $width =~ ^[0-9]+$ ]] || die "--width must be a number of pixels"
 [[ $runs =~ ^[1-9]$ ]] || die "--runs must be a number from 1 to 9"
 [[ -z "$budget" ]] || [[ $budget =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "--max-budget-usd must be a number"
@@ -70,20 +74,15 @@ done
 command -v jq > /dev/null || die "jq is required"
 claude=$(command -v "$claude") || die "claude not found; set CLAUDE"
 
-# The references of the site type, as JSON, read with the YAML parser of the
-# site kit when it is installed, else with a plain reader of this file's shape.
-refs_json=$("$node" -e '
-  const fs = require("fs");
-  const [file, type] = process.argv.slice(1);
-  let doc;
-  try { doc = require(require.resolve("yaml", { paths: [process.argv[3]] })).parse(fs.readFileSync(file, "utf8")); }
-  catch { console.error("cannot parse " + file + "; run npm ci in runners/web"); process.exit(2); }
-  const out = doc.references.filter((r) => (r.siteTypes || []).includes(type))
-    .map((r) => ({ id: r.id, product: r.product, url: r.url, chosen: String(r.chosen) }));
-  console.log(JSON.stringify(out));
-' "$references" "$site_type" "$root/runners/web") || die "could not read $references"
+# The captured references of the site type at the width, as JSON.
+only_json=$(printf '%s\n' "${only[@]}" | jq -R 'select(. != "")' | jq -s .)
+refs_json=$(jq -c --arg type "$site_type" --argjson width "$width" --argjson only "$only_json" '
+  [.captured[] | select(.width == $width and ((.siteTypes // []) | index($type)) != null)
+    | select(($only | length) == 0 or (.id as $id | $only | index($id)) != null)
+    | {id, product, url, chosen, captured: .at}]' "$reference_dir/captured.json") ||
+  die "cannot read $reference_dir/captured.json"
 ref_count=$(jq length <<< "$refs_json")
-[[ "$ref_count" -gt 0 ]] || die "no reference in $references has site type '$site_type'"
+[[ "$ref_count" -gt 0 ]] || die "no reference captured at $width px in $reference_dir has site type '$site_type'${only:+ and one of the IDs given with --reference}"
 for id in $(jq -r '.[].id' <<< "$refs_json"); do
   [[ -f "$reference_dir/$id-$width.png" ]] || die "missing reference screenshot $reference_dir/$id-$width.png; capture it with runners/web/src/capture.mjs"
 done
