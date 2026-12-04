@@ -62,7 +62,7 @@ jobs:
       - name: Install Vale
         env:
           VALE_VERSION: ${{ inputs.vale-version }}
-        run: go install "github.com/errata-ai/vale/v3/cmd/vale@$VALE_VERSION"
+        run: go install "github.com/vale-cli/vale/v3/cmd/vale@$VALE_VERSION"
 
       - name: Get the agent-proof style
         id: style

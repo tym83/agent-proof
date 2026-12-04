@@ -123,7 +123,7 @@ jobs:
       contents: read
     uses: ./.github/workflows/go.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
-      lint-config: configs/go/.golangci.yml
+      lint-config: .golangci.yml
 
   security:
     name: security
