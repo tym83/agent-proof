@@ -12,7 +12,7 @@ The framework grew out of two months of daily work with Claude Code and Codex on
 - `runners/web/`: the site check, a Playwright kit that checks every route of a website for accessibility, phone layout, console errors, unfinished content and visual design: layout defects fail the check, design conventions are reported as signals.
 - `runners/art-director/`: the advisory art-director judgement, which compares screenshots of a page with recognised products of its kind, axis by axis, in both orders and several runs.
 - `runners/persona/` and `personas/`: persona walkthroughs, in which an agent uses a site as one person would, and six example persona briefs.
-- `principles/`: nine principles (design, code, user experience, tests, live-cluster scenarios, security, load and benchmarks, acceptance, visual design) with 148 rules, in English; all but visual design are also in Russian.
+- `principles/`: nine principles (design, code, user experience, tests, live-cluster scenarios, security, load and benchmarks, acceptance, visual design) with 148 rules, in English and Russian.
 - `rules.yaml`: the registry that links every rule to its check, its status and the incident that motivated it.
 - `templates/` and `schemas/`: the brief, the acceptance report, the design doc, the ADR and the threat model, plus JSON Schemas for the report, the evidence, the findings and the policy.
 - `configs/` and `styles/`: linter configs for Go, TypeScript, Python, shell, YAML, Helm and GitHub Actions, and the AgentProof Vale style for English prose.
