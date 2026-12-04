@@ -29,7 +29,7 @@ type options struct {
 	testJSON, baseTestJSON, coverage   string
 	reportFile, evidence, repo, apiURL string
 	pr                                 int
-	fix, check, force                  bool
+	fix, check, force, noReport        bool
 	rev, codeowner, ref                string
 	approvers                          approverList
 }
@@ -106,13 +106,18 @@ that applies it; init never changes repository settings itself.`,
 pull request body (the acceptance report) and the reviews through the GitHub
 API, using the token in GH_TOKEN or GITHUB_TOKEN, and approver reviews on the
 head commit clear the finding IDs they list. With $GITHUB_STEP_SUMMARY set,
-the job summary puts the report's claims next to what CI measured.`,
+the job summary puts the report's claims next to what CI measured.
+
+--no-report measures the code rules over history: it skips the AP-REPORT
+rules, lists them as not evaluated in the output and in evidence.json, and
+refuses --pr and --report, so the gate on a pull request cannot use it.`,
 			flags: func(fs *flag.FlagSet, o *options) {
 				rangeFlags(fs, o)
 				testFlags(fs, o)
 				fs.StringVar(&o.coverage, "coverage", "", "go test -coverprofile `file` of the head run, for diff coverage in the evidence")
 				reportFlags(fs, o)
 				fs.StringVar(&o.evidence, "evidence", "", "write evidence.json to this `file`")
+				fs.BoolVar(&o.noReport, "no-report", false, "skip the AP-REPORT rules, for a pilot over pull requests merged before acceptance reports; not with --pr or --report")
 			}, run: runVerdict,
 		},
 		{
@@ -214,7 +219,7 @@ func engineOptions(e env, o *options, command string, families []string) (engine
 	opts := engine.Options{
 		Command: command, Dir: o.dir, Base: o.base, Head: o.head, Families: families,
 		TestJSON: o.testJSON, BaseTestJSON: o.baseTestJSON, Coverage: o.coverage, BugFix: o.fix,
-		ReportFile: o.reportFile, LocalReport: o.reportFile == "" && o.pr == 0,
+		ReportFile: o.reportFile, LocalReport: o.reportFile == "" && o.pr == 0 && !o.noReport, NoReport: o.noReport,
 		Repo: o.repo, PR: o.pr, Now: time.Now(), Version: v, Commit: c,
 	}
 	if opts.Repo == "" {

@@ -1,0 +1,60 @@
+# --no-report judges old pull requests by the code rules only.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+rm pkg/calc/calc_test.go
+exec git add -A
+exec git commit -q -m head
+
+# Without it a range with no report fails on AP-REPORT-001.
+! exec agent-proof verdict --base HEAD~1 --head HEAD
+stdout 'AP-REPORT-001'
+
+# With it the report rules are skipped, and the output and evidence say so.
+! exec agent-proof verdict --base HEAD~1 --head HEAD --no-report --evidence ev.json
+stdout 'AP-TEST-001'
+! stdout 'AP-REPORT-'
+stdout 'Reproduce: agent-proof@.* --no-report'
+stderr 'note: AP-REPORT-001 not evaluated: skipped by --no-report'
+grep '"rule": "AP-REPORT-003"' ev.json
+grep 'skipped by --no-report \(history pilot\)' ev.json
+
+# A clean history range passes.
+exec agent-proof verdict --base HEAD~1 --head HEAD~1 --no-report -o json
+stdout '"verdict": "pass"'
+
+# The gate inputs refuse it.
+! exec agent-proof verdict --base HEAD~1 --head HEAD --no-report --report r.md
+stderr 'cannot be combined with --pr or --report'
+env GH_TOKEN=t GITHUB_REPOSITORY=o/r
+! exec agent-proof verdict --base HEAD~1 --head HEAD --no-report --pr 1
+stderr 'cannot be combined with --pr or --report'
+
+# Only verdict takes it.
+! exec agent-proof gate --no-report
+stderr 'flag provided but not defined: -no-report'
+
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+approvers: [1]
+-- r.md --
+-- pkg/calc/calc.go --
+package calc
+
+// Add returns a+b.
+func Add(a, b int) int { return a + b }
+-- pkg/calc/calc_test.go --
+package calc
+
+import "testing"
+
+func TestAdd(t *testing.T) {
+	if Add(1, 2) != 3 {
+		t.Fatal("sum")
+	}
+}

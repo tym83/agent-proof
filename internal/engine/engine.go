@@ -58,6 +58,11 @@ type Options struct {
 	// .git/agent-proof/report.md. A pull request body wins over both.
 	ReportFile  string
 	LocalReport bool
+	// NoReport skips the report rules and reads no report. It exists for
+	// pilots over pull requests merged before the project adopted acceptance
+	// reports, so they measure the code rules only. It cannot be combined
+	// with a pull request or a report file: the gate always judges a report.
+	NoReport bool
 
 	Repo   string
 	PR     int
@@ -80,8 +85,8 @@ type Outcome struct {
 
 // Run judges a revision range.
 func Run(ctx context.Context, opts Options) (*Outcome, error) {
-	if opts.PR > 0 && (opts.GitHub == nil || opts.Repo == "") {
-		return nil, &UsageError{Msg: "--pr needs GITHUB_REPOSITORY (or --repo) and a token in GH_TOKEN or GITHUB_TOKEN"}
+	if err := validate(opts); err != nil {
+		return nil, err
 	}
 	if opts.Now.IsZero() {
 		opts.Now = time.Now()
@@ -147,6 +152,17 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 		o.Evidence.Coverage = cov
 	}
 	return o, nil
+}
+
+// validate rejects combinations of options that cannot be judged.
+func validate(opts Options) error {
+	if opts.NoReport && (opts.PR > 0 || opts.ReportFile != "") {
+		return &UsageError{Msg: "--no-report skips the report rules for a history pilot; it cannot be combined with --pr or --report"}
+	}
+	if opts.PR > 0 && (opts.GitHub == nil || opts.Repo == "") {
+		return &UsageError{Msg: "--pr needs GITHUB_REPOSITORY (or --repo) and a token in GH_TOKEN or GITHUB_TOKEN"}
+	}
+	return nil
 }
 
 // pullRequest reads the pull request named by --pr, or returns nil.
@@ -276,6 +292,8 @@ func resolve(ctx context.Context, repo *diff.Repo, opts Options) (*resolved, err
 func loadReport(ctx context.Context, repo *diff.Repo, opts Options, pr *approval.PullRequest, in *check.Input) (string, error) {
 	var text string
 	switch {
+	case opts.NoReport:
+		return "", nil
 	case pr != nil:
 		text = pr.Body
 	case opts.ReportFile != "":
@@ -354,6 +372,10 @@ func runChecks(in *check.Input, opts Options) ([]finding.Finding, ruleState, err
 		if !wants(opts.Families, c.Family) {
 			continue
 		}
+		if opts.NoReport && c.Family == check.FamilyReport {
+			state.notEvaluated = append(state.notEvaluated, evidence.NotEvaluated{Rule: c.Rule, Reason: NoReportReason})
+			continue
+		}
 		if d, off := in.Policy.Disabled(c.Rule, in.Now); off {
 			state.disabled = append(state.disabled, evidence.Disabled{Rule: d.Rule, Owner: d.Owner, Until: d.Until, Reason: d.Reason})
 			continue
@@ -372,6 +394,10 @@ func runChecks(in *check.Input, opts Options) ([]finding.Finding, ruleState, err
 	return all, state, nil
 }
 
+// NoReportReason is the not-evaluated reason of every report rule in a run
+// with NoReport, so the output and evidence.json say the run was a pilot.
+const NoReportReason = "skipped by --no-report (history pilot); this run is not a verdict on the acceptance report"
+
 func wants(families []string, family string) bool {
 	return families == nil || slices.Contains(families, family)
 }
@@ -382,6 +408,9 @@ func reproduce(opts Options, r *resolved) string {
 		cmd += " --head " + short(r.headCommit)
 	} else {
 		cmd += " (working tree)"
+	}
+	if opts.NoReport {
+		cmd += " --no-report"
 	}
 	return cmd
 }
