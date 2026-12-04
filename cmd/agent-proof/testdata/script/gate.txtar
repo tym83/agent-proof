@@ -17,6 +17,15 @@ stdout '"status": "WIP"'
 stdout '"rule": "AP-STUB-001"'
 stdout '"ownerOnly": false'
 
+# A DONE claim in a report that is not filled in yet keeps its status, so the
+# Stop hook still checks it instead of letting the agent stop.
+exec agent-proof report set-status done
+! exec agent-proof gate --base main -o json
+stdout '"status": "DONE"'
+stdout '"rule": "AP-STUB-001"'
+stdout '"rule": "AP-REPORT-001"'
+exec agent-proof report set-status wip
+
 # A gate-file change only the owner can clear does not block once listed.
 rm pkg/calc/sub.go
 cp Makefile.new Makefile
