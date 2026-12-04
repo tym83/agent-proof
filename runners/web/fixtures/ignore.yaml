@@ -1,0 +1,19 @@
+# The broken fixture with an ignore entry: the console error is accepted with a
+# reason and listed under "ignored" in web-result.json instead of failing.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /broken.html
+checks: {axe: false, layout: false, placeholders: false}
+ignore:
+  - rule: U-09
+    route: /broken.html
+    match: "fixture: something broke"
+    reason: The fixture logs this error on purpose to test the ignore list.
+  - rule: U-09
+    match: missing.json
+    reason: The fixture requests a missing file on purpose.
+  - rule: U-09
+    match: placeholder-hero.png
+    reason: The fixture's missing image is tested by the U-10 check, not here.

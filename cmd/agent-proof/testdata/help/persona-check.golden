@@ -1,0 +1,26 @@
+Usage: agent-proof persona check [flags] <dir>
+
+validate persona walkthrough reports and list the findings that count (U-15, U-16)
+
+Reads every report.json under <dir>, validates it against
+schemas/persona-report.v1.json, checks that its screenshots exist, and
+recomputes the verdict from the steps: the persona gives up at the step where
+its confusing moments reach the irritation threshold or its attention budget
+runs out, and succeeded only if the success check passed by then. A report
+whose stored verdict or irritation count disagrees is rejected (U-15).
+
+Findings of valid reports are grouped per persona by page, category and
+element. A group is confirmed when it appears in at least 3 runs of the same
+persona, or when its evidence names a test that failed in the site check
+given with --web-result (U-16). Exit 1 when a report is rejected or a finding
+is confirmed.
+
+Flags:
+  --emit-tests directory
+        write a Playwright test skeleton per confirmed finding into this directory
+  -o format
+        output format: text or json (default "text")
+  --personas directory
+        directory of persona briefs (<id>.yaml) whose limits the reports must match
+  --web-result file
+        web-result.json file of the site check; check evidence counts only when that test failed there

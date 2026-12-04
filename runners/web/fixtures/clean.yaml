@@ -1,0 +1,6 @@
+# Site check of the clean fixture page; every test must pass.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /clean.html

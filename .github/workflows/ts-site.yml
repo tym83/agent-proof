@@ -1,0 +1,224 @@
+# Reusable workflow: the agent-proof site check (runners/web) for a Vite,
+# TypeScript or Hugo site. For every route in the configuration it runs axe
+# with the WCAG 2.2 AA tags in light and dark theme (U-08), checks horizontal
+# overflow at 390, 360 and 1280 px with screenshots and console errors and
+# failed requests (U-09), placeholder images and text (U-10), and, when the
+# configuration turns it on, screenshot baselines (U-12).
+#
+# The browser job runs in the official Playwright container pinned by digest,
+# the only place where U-12 baselines may be written. It uploads the HTML
+# report, JUnit XML and web-result.json (schemas/web-result.v1.json).
+#
+# Caller:
+#
+#   permissions: {}
+#   jobs:
+#     site:
+#       permissions: {contents: read}
+#       uses: tym83/agent-proof/.github/workflows/ts-site.yml@<sha> # v0.2.0
+#       with:
+#         config: agent-proof-web.yaml
+#         serve-command: npm ci && npm run build && npx vite preview --port 4173 --strictPort
+#         base-url: http://127.0.0.1:4173
+#
+# Without serve-command the check runs against base-url, or the baseURL of the
+# configuration, for example a preview deployment.
+name: agent-proof site
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: agent-proof release whose site kit (runners/web) is used.
+        type: string
+        required: false
+        default: "0.1.0"
+      kit-path:
+        description: >-
+          Directory in the repository that already holds the site kit (used by
+          agent-proof itself). Empty downloads the kit from the release.
+        type: string
+        required: false
+        default: ""
+      config:
+        description: Path of agent-proof-web.yaml in the repository.
+        type: string
+        required: false
+        default: agent-proof-web.yaml
+      base-url:
+        description: Base URL of the site; overrides baseURL of the configuration.
+        type: string
+        required: false
+        default: ""
+      serve-command:
+        description: >-
+          Shell command, run from the repository root in the background, that
+          builds and serves the site at base-url. Empty: the site is already
+          reachable.
+        type: string
+        required: false
+        default: ""
+      serve-timeout:
+        description: Seconds to wait for base-url to answer after serve-command starts.
+        type: number
+        required: false
+        default: 180
+      artifact-name:
+        description: Name of the uploaded report artifact.
+        type: string
+        required: false
+        default: agent-proof-web
+
+permissions: {}
+
+# Container jobs default to sh, which has no pipefail.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  kit:
+    name: site kit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ inputs.kit-path != '' }}
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Get the site kit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          KIT_PATH: ${{ inputs.kit-path }}
+        run: |
+          set -euo pipefail
+          kit="$RUNNER_TEMP/agent-proof-kit"
+          mkdir -p "$kit"
+          if [ -n "$KIT_PATH" ]; then
+            [ -f "$KIT_PATH/playwright.config.ts" ] || { echo "::error title=agent-proof::$KIT_PATH has no playwright.config.ts"; exit 2; }
+            cp -R "$KIT_PATH/." "$kit/"
+            exit 0
+          fi
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error title=agent-proof::input 'version' must be a release version such as 0.2.0, got '$VERSION'"
+            exit 2
+          fi
+          dir="$RUNNER_TEMP/agent-proof-configs"
+          asset="agent-proof-configs_${VERSION}.tar.gz"
+          mkdir -p "$dir"
+          gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+          gh attestation verify "$dir/$asset" \
+            --repo tym83/agent-proof \
+            --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+            --source-ref "refs/tags/v$VERSION" \
+            --deny-self-hosted-runners
+          tar -xzf "$dir/$asset" -C "$dir"
+          if [ ! -f "$dir/runners/web/playwright.config.ts" ]; then
+            echo "::error title=agent-proof::release v$VERSION has no site kit (runners/web); use a later release"
+            exit 2
+          fi
+          cp -R "$dir/runners/web/." "$kit/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.artifact-name }}-kit
+          path: ${{ runner.temp }}/agent-proof-kit
+          if-no-files-found: error
+          retention-days: 1
+
+  site:
+    name: site check
+    needs: [kit]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    container:
+      # Keep the tag equal to @playwright/test in runners/web/package.json.
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+    # Paths are relative to the workspace: inside a container job the
+    # runner.temp context names a host path the container does not see.
+    # The repository goes to site/, the kit to kit/, the reports to report/.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: site
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.artifact-name }}-kit
+          path: kit
+
+      - name: Install the kit
+        working-directory: kit
+        run: npm ci --no-audit --no-fund
+
+      - name: Serve the site
+        if: ${{ inputs.serve-command != '' }}
+        working-directory: site
+        env:
+          SERVE_COMMAND: ${{ inputs.serve-command }}
+          BASE_URL: ${{ inputs.base-url }}
+          SERVE_TIMEOUT: ${{ inputs.serve-timeout }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BASE_URL" ]; then
+            echo "::error title=agent-proof::serve-command needs base-url, the address it serves the site at"
+            exit 2
+          fi
+          nohup bash -c "$SERVE_COMMAND" > "$RUNNER_TEMP/serve.log" 2>&1 &
+          echo "Waiting up to $SERVE_TIMEOUT s for $BASE_URL"
+          if ! node -e '
+            const [url, seconds] = process.argv.slice(1);
+            const deadline = Date.now() + Number(seconds) * 1000;
+            (async () => {
+              while (Date.now() < deadline) {
+                try { const r = await fetch(url); if (r.status < 500) process.exit(0); } catch {}
+                await new Promise((r) => setTimeout(r, 1000));
+              }
+              process.exit(1);
+            })();' "$BASE_URL" "$SERVE_TIMEOUT"; then
+            echo "::error title=agent-proof::$BASE_URL did not answer within $SERVE_TIMEOUT s; serve log follows"
+            cat "$RUNNER_TEMP/serve.log"
+            exit 3
+          fi
+
+      - name: Run the site check
+        working-directory: kit
+        env:
+          CI: "1"
+          CONFIG: ${{ inputs.config }}
+          AGENT_PROOF_BASE_URL: ${{ inputs.base-url }}
+        run: |
+          set -uo pipefail
+          if [ ! -f "$GITHUB_WORKSPACE/site/$CONFIG" ]; then
+            echo "::error title=agent-proof::config '$CONFIG' does not exist in the repository"
+            exit 2
+          fi
+          export AGENT_PROOF_WEB_CONFIG="$GITHUB_WORKSPACE/site/$CONFIG"
+          export AGENT_PROOF_WEB_OUT="$GITHUB_WORKSPACE/report"
+          npx playwright test
+          rc=$?
+          result="$AGENT_PROOF_WEB_OUT/web-result.json"
+          if [ ! -f "$result" ]; then
+            echo "::error title=agent-proof::the site check wrote no web-result.json (exit $rc)"
+            exit 3
+          fi
+          # Annotations and the job summary come from web-result.json.
+          node src/summary.mjs "$result"
+          exit "$rc"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: ${{ inputs.artifact-name }}
+          path: report
+          if-no-files-found: warn
+          retention-days: 14

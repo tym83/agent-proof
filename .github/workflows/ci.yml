@@ -103,7 +103,8 @@ jobs:
       - name: shellcheck with the agent-proof config
         run: |
           cp configs/shell/.shellcheckrc .shellcheckrc
-          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh
+          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh \
+            runners/web/test/*.sh runners/persona/run.sh runners/persona/test/*.sh runners/persona/test/stub/*
       - name: Plugin JSON files parse
         run: |
           for f in .claude-plugin/marketplace.json plugin/.claude-plugin/plugin.json plugin/hooks/hooks.json \
@@ -146,6 +147,60 @@ jobs:
       paths: >-
         *.md :(exclude)*.ru.md :(exclude)styles/** :(exclude)style/**
         :(exclude)research/** :(exclude)tests/**
+
+  persona-runner:
+    name: persona runner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: run.sh with a stub claude
+        run: |
+          go build -o "$RUNNER_TEMP/agent-proof" ./cmd/agent-proof
+          AGENT_PROOF="$RUNNER_TEMP/agent-proof" runners/persona/test/run-test.sh
+
+  site-kit:
+    name: site kit fixtures
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    container:
+      # Keep equal to the image in ts-site.yml.
+      image: mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the kit and jq
+        working-directory: runners/web
+        run: |
+          npm ci --no-audit --no-fund
+          apt-get update -qq && apt-get install -y -qq jq > /dev/null
+      - name: Type-check the kit
+        working-directory: runners/web
+        run: npx tsc --noEmit
+      - name: Every check fails on the broken fixture and passes on the clean one
+        run: runners/web/test/fixtures-test.sh "$RUNNER_TEMP/fixtures"
+
+  site:
+    name: site
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ts-site.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
+    with:
+      kit-path: runners/web
+      config: runners/web/fixtures/clean.yaml
+      serve-command: node runners/web/test/serve.mjs runners/web/fixtures/site 8765
+      base-url: http://127.0.0.1:8765
 
   verdict:
     name: agent-proof

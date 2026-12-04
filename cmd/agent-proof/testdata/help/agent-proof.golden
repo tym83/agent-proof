@@ -15,6 +15,7 @@ Commands:
   report push        publish .git/agent-proof/report.md to the pull request body
   report set-status  set the status of the local report
   task start         reset the report and the block counter for a new task
+  persona check      validate persona walkthrough reports and list the findings that count (U-15, U-16)
   explain            print the rationale, check and fix of a rule
   config             print the effective policy of a revision with the source of each value
   rules              validate the rule registry and list its rules
