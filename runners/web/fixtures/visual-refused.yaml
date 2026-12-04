@@ -1,0 +1,11 @@
+# A deviation against a defect rule: the kit must refuse the configuration.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /visual-defects.html
+style:
+  deviations:
+    - selector: .card
+      rule: V-01
+      reason: Trying to declare an overlap away.

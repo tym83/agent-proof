@@ -27,7 +27,7 @@ export default defineConfig({
     ['list'],
     ['html', { outputFolder: path.join(out, 'html'), open: 'never' }],
     ['junit', { outputFile: path.join(out, 'junit.xml') }],
-    ['./src/reporter.ts', { outputFile: path.join(out, 'web-result.json'), configFile: cfg.file, baseURL: cfg.baseURL }],
+    ['./src/reporter.ts', { outputFile: path.join(out, 'web-result.json'), configFile: cfg.file, baseURL: cfg.baseURL, deviations: cfg.style.deviations }],
   ],
   // Baselines are written only in the Playwright container (U-12).
   updateSnapshots: inPlaywrightImage() ? 'missing' : 'none',

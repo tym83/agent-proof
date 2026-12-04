@@ -1,14 +1,36 @@
 // Writes web-result.json (schemas/web-result.v1.json): one entry per test
-// with the rule, route, viewport, theme, status, problems and evidence paths.
-// Paths are relative to the directory of web-result.json.
+// with the rule, route, viewport, theme, status, problems, signals, declared
+// deviations and evidence paths. Paths are relative to the directory of
+// web-result.json. Signals (conventions of principle 9) never change the
+// status; the summary counts them separately.
 import type { FullConfig, FullResult, Reporter, Suite, TestCase, TestResult } from '@playwright/test/reporter';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+
+interface Deviation {
+  selector: string;
+  rule: string;
+  reason: string;
+}
 
 interface Options {
   outputFile: string;
   configFile: string;
   baseURL: string;
+  deviations?: Deviation[];
+}
+
+interface Signal {
+  rule: string;
+  message: string;
+  selector?: string;
+}
+
+interface DeclaredItem {
+  rule: string;
+  message: string;
+  selector: string;
+  reason: string;
 }
 
 interface Meta {
@@ -25,6 +47,8 @@ interface Entry extends Meta {
   message?: string;
   problems: string[];
   ignored: { item: string; match: string; reason: string }[];
+  signals: Signal[];
+  declared: DeclaredItem[];
   notes: string[];
   evidence: { kind: string; path: string }[];
 }
@@ -42,6 +66,8 @@ function kindOf(contentType: string, name: string): string {
 export default class WebResultReporter implements Reporter {
   private readonly opts: Options;
   private readonly entries = new Map<string, Entry>();
+  // selector + rule -> elements matched on any route (V-21 style tests)
+  private readonly matched = new Map<string, number>();
   private started = new Date();
   private version = '';
 
@@ -65,6 +91,8 @@ export default class WebResultReporter implements Reporter {
       status: result.status === 'passed' ? 'pass' : result.status === 'skipped' ? 'skip' : 'fail',
       problems: [],
       ignored: [],
+      signals: [],
+      declared: [],
       notes: [],
       evidence: [],
     };
@@ -77,7 +105,13 @@ export default class WebResultReporter implements Reporter {
           const p = JSON.parse(fs.readFileSync(a.path, 'utf8'));
           entry.problems = p.problems ?? [];
           entry.ignored = p.ignored ?? [];
+          entry.signals = p.signals ?? [];
+          entry.declared = p.declared ?? [];
           entry.notes = p.notes ?? [];
+          for (const m of (p.deviationMatches ?? []) as { selector: string; rule: string; matched: number }[]) {
+            const k = `${m.rule} ${m.selector}`;
+            this.matched.set(k, (this.matched.get(k) ?? 0) + m.matched);
+          }
         } catch {
           entry.notes.push(`problems.json could not be read: ${a.path}`);
         }
@@ -91,6 +125,14 @@ export default class WebResultReporter implements Reporter {
   onEnd(result: FullResult): void {
     const results = [...this.entries.values()].sort((a, b) => a.title.localeCompare(b.title));
     const count = (s: Entry['status']) => results.filter((r) => r.status === s).length;
+    const ran = [...this.matched.keys()].length > 0;
+    const deviations = (this.opts.deviations ?? []).map((d) => ({ ...d, matched: this.matched.get(`${d.rule} ${d.selector}`) ?? 0 }));
+    // A deviation that matches nothing on any route is stale (V-21).
+    const signals = ran
+      ? deviations
+          .filter((d) => d.matched === 0)
+          .map((d) => ({ rule: 'V-21', message: `deviation "${d.selector}" (${d.rule}) matches no element on any route; remove it or fix the selector` }))
+      : [];
     const doc = {
       apiVersion: 'agent-proof.dev/v1',
       kind: 'WebResult',
@@ -100,7 +142,16 @@ export default class WebResultReporter implements Reporter {
       startedAt: this.started.toISOString(),
       finishedAt: new Date().toISOString(),
       status: result.status === 'passed' ? 'pass' : 'fail',
-      summary: { total: results.length, passed: count('pass'), failed: count('fail'), skipped: count('skip') },
+      summary: {
+        total: results.length,
+        passed: count('pass'),
+        failed: count('fail'),
+        skipped: count('skip'),
+        signals: results.reduce((n, r) => n + r.signals.length, 0) + signals.length,
+        declared: results.reduce((n, r) => n + r.declared.length, 0),
+      },
+      deviations,
+      signals,
       results,
     };
     fs.mkdirSync(path.dirname(this.opts.outputFile), { recursive: true });

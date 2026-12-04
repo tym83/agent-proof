@@ -1,0 +1,9 @@
+# The visual defects fixture: every defect test of principle 9 (V-01 to V-07)
+# must fail and name the planted defect.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /visual-defects.html
+themes: [light]
+checks: {axe: false, layout: false, console: false, placeholders: false, conventions: false}

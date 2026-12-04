@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/tym83/agent-proof/schemas/web-result.v1.json",
   "title": "agent-proof site check result, version 1",
-  "description": "web-result.json written by the site check in runners/web: one entry per rule, route, viewport and theme. Evidence paths are relative to the directory of this file.",
+  "description": "web-result.json written by the site check in runners/web: one entry per rule, route, viewport and theme. Defects fail a test; conventions of principle 9 are listed as signals and never fail; items that a declared style deviation covers are listed under declared. Evidence paths are relative to the directory of this file.",
   "type": "object",
   "additionalProperties": false,
   "required": ["apiVersion", "kind", "baseURL", "config", "playwrightVersion", "startedAt", "finishedAt", "status", "summary", "results"],
@@ -23,9 +23,27 @@
         "total": {"type": "integer", "minimum": 0},
         "passed": {"type": "integer", "minimum": 0},
         "failed": {"type": "integer", "minimum": 0},
-        "skipped": {"type": "integer", "minimum": 0}
+        "skipped": {"type": "integer", "minimum": 0},
+        "signals": {"description": "Signals of all tests plus the run-level signals; they do not change the status.", "type": "integer", "minimum": 0},
+        "declared": {"description": "Items that a declared style deviation covers.", "type": "integer", "minimum": 0}
       }
     },
+    "deviations": {
+      "description": "The deviations declared in the style block of the configuration, with the number of elements they matched over all routes.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["selector", "rule", "reason", "matched"],
+        "properties": {
+          "selector": {"type": "string", "minLength": 1},
+          "rule": {"$ref": "#/$defs/conventionRule"},
+          "reason": {"type": "string", "minLength": 10},
+          "matched": {"type": "integer", "minimum": 0}
+        }
+      }
+    },
+    "signals": {"description": "Run-level signals, such as a deviation that matches nothing on any route.", "type": "array", "items": {"$ref": "#/$defs/signal"}},
     "results": {"type": "array", "items": {"$ref": "#/$defs/result"}}
   },
   "$defs": {
@@ -34,10 +52,65 @@
       "additionalProperties": false,
       "required": ["rule", "check", "title", "route", "viewport", "theme", "status", "problems", "ignored", "notes", "evidence"],
       "properties": {
-        "rule": {"enum": ["U-08", "U-09", "U-10", "U-12"]},
+        "rule": {
+          "enum": [
+            "U-08",
+            "U-09",
+            "U-10",
+            "U-12",
+            "V-01",
+            "V-02",
+            "V-03",
+            "V-04",
+            "V-05",
+            "V-06",
+            "V-07",
+            "V-08",
+            "V-09",
+            "V-10",
+            "V-11",
+            "V-12",
+            "V-13",
+            "V-14",
+            "V-15",
+            "V-16",
+            "V-17",
+            "V-18",
+            "V-19",
+            "V-20",
+            "V-21"
+          ]
+        },
         "check": {
-          "description": "axe (U-08), overflow and console (U-09), placeholders (U-10), visual (U-12).",
-          "enum": ["axe", "overflow", "console", "placeholders", "visual"]
+          "description": "axe (U-08), overflow and console (U-09), placeholders (U-10), visual (U-12); for principle 9: overlap (V-01), clipped (V-02), covered (V-03), overflow across the sweep (V-04), wraps (V-05), shift (V-06), images (V-07), spacing, gaps, edges, type, measure, headings and orphans, structure, colors, accent, icons, dominance, proportions, reading-path, style (V-08 to V-21).",
+          "enum": [
+            "axe",
+            "overflow",
+            "console",
+            "placeholders",
+            "visual",
+            "overlap",
+            "clipped",
+            "covered",
+            "wraps",
+            "shift",
+            "images",
+            "spacing",
+            "gaps",
+            "edges",
+            "type",
+            "measure",
+            "headings",
+            "orphans",
+            "structure",
+            "colors",
+            "accent",
+            "icons",
+            "dominance",
+            "proportions",
+            "reading-path",
+            "style"
+          ]
         },
         "title": {"description": "Playwright test title; stable between runs.", "type": "string", "minLength": 1},
         "route": {"type": "string", "pattern": "^/"},
@@ -45,11 +118,7 @@
           "type": "object",
           "additionalProperties": false,
           "required": ["name", "width", "height"],
-          "properties": {
-            "name": {"type": "string"},
-            "width": {"type": "integer", "minimum": 1},
-            "height": {"type": "integer", "minimum": 1}
-          }
+          "properties": {"name": {"type": "string"}, "width": {"type": "integer", "minimum": 1}, "height": {"type": "integer", "minimum": 1}}
         },
         "theme": {"type": "string"},
         "status": {"enum": ["pass", "fail", "skip"]},
@@ -62,30 +131,50 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["item", "match", "reason"],
-            "properties": {
-              "item": {"type": "string"},
-              "match": {"type": "string"},
-              "reason": {"type": "string"}
-            }
+            "properties": {"item": {"type": "string"}, "match": {"type": "string"}, "reason": {"type": "string"}}
           }
         },
-        "notes": {"description": "Observations that do not fail the check, such as a cropped (not stretched) image.", "type": "array", "items": {"type": "string"}},
+        "signals": {"description": "Conventions the page breaks (principle 9). Never fail the test.", "type": "array", "items": {"$ref": "#/$defs/signal"}},
+        "declared": {
+          "description": "Convention items on elements that a declared style deviation covers, with its reason.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "message", "selector", "reason"],
+            "properties": {"rule": {"$ref": "#/$defs/conventionRule"}, "message": {"type": "string"}, "selector": {"type": "string"}, "reason": {"type": "string"}}
+          }
+        },
+        "notes": {
+          "description": "Observations that do not fail the check, such as a cropped (not stretched) image.",
+          "type": "array",
+          "items": {"type": "string"}
+        },
         "evidence": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "path"],
-            "properties": {
-              "kind": {"enum": ["screenshot", "diff", "trace", "video", "json"]},
-              "path": {"type": "string", "minLength": 1}
-            }
+            "properties": {"kind": {"enum": ["screenshot", "diff", "trace", "video", "json"]}, "path": {"type": "string", "minLength": 1}}
           }
         }
       },
-      "allOf": [
-        {"if": {"properties": {"status": {"const": "fail"}}}, "then": {"properties": {"problems": {"minItems": 1}}}}
-      ]
+      "allOf": [{"if": {"properties": {"status": {"const": "fail"}}}, "then": {"properties": {"problems": {"minItems": 1}}}}]
+    },
+    "signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "message"],
+      "properties": {
+        "rule": {"$ref": "#/$defs/conventionRule"},
+        "message": {"type": "string", "minLength": 1},
+        "selector": {"description": "An example element, as a short CSS path.", "type": "string"}
+      }
+    },
+    "conventionRule": {
+      "description": "Rules that may carry signals: the conventions V-08 to V-21, and V-06 and V-07, whose tests also report signals (image dimensions, resolution).",
+      "enum": ["V-06", "V-07", "V-08", "V-09", "V-10", "V-11", "V-12", "V-13", "V-14", "V-15", "V-16", "V-17", "V-18", "V-19", "V-20", "V-21"]
     }
   }
 }
