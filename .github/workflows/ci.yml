@@ -196,11 +196,8 @@ jobs:
           persist-credentials: false
       - name: The config reports bad.css and passes good.css
         run: |
-          dir="$RUNNER_TEMP/stylelint"
-          mkdir -p "$dir"
-          npm install --prefix "$dir" --no-audit --no-fund --no-save \
-            stylelint@17.16.0 stylelint-declaration-strict-value@1.13.0 stylelint-use-logical@2.1.3
-          STYLELINT_DIR="$dir" configs/css/test.sh
+          npm ci --prefix configs/css --no-audit --no-fund
+          STYLELINT_DIR=configs/css configs/css/test.sh
 
   site-kit:
     name: site kit fixtures

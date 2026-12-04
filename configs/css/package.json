@@ -1,0 +1,10 @@
+{
+  "name": "agent-proof-css-config",
+  "private": true,
+  "description": "Pinned Stylelint and plugins for configs/css; CI installs them with npm ci.",
+  "devDependencies": {
+    "stylelint": "17.16.0",
+    "stylelint-declaration-strict-value": "1.13.0",
+    "stylelint-use-logical": "2.1.3"
+  }
+}
