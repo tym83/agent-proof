@@ -6,6 +6,13 @@ exec git commit -q -m base
 cmp stdout want.txt
 exec agent-proof protect --check pkg/a.go
 ! stdout .
+
+# The local report is written by the agent; the rest of .agent-proof/ is a
+# gate file.
+exec agent-proof protect --check .agent-proof/report.md
+! stdout .
+! exec agent-proof protect --check .agent-proof/flaky.yaml
+stdout 'AP-GATE-001'
 ! exec agent-proof protect --check
 stderr 'needs at least one path'
 

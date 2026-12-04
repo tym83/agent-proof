@@ -1,0 +1,1 @@
+{"status":"BLOCKED","findings":[{"id":"7c1d22","rule":"AP-REPORT-001","message":"acceptance report invalid: /plan/0: missing property 'reason'","fix":"fill the YAML block between the report markers","ownerOnly":false,"listedInReport":false},{"id":"9f3a1c","rule":"AP-STUB-001","file":"x.go","line":1,"message":"panic added","ownerOnly":false,"listedInReport":false}]}

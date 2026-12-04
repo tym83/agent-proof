@@ -1,0 +1,1 @@
+{"status":"DONE","findings":[{"id":"5b2e90","rule":"AP-REPORT-001","message":"acceptance report invalid: commands[0]: unknown field \"cmd\"; the field is \"command\"","fix":"fill the YAML block between the report markers","ownerOnly":false,"listedInReport":false}]}

@@ -2,7 +2,9 @@
 # Stop hook: checks a DONE claim before the agent stops.
 #
 # It runs `agent-proof gate -o json`. The CLI reads the report status from
-# .git/agent-proof/report.md; unless it is DONE the hook lets the agent stop.
+# .agent-proof/report.md; for BLOCKED, QUESTION and TEST_DISPUTE it only asks
+# for a valid report, and for any other status but DONE it lets the agent stop. The
+# hook keeps its block counter in .git/agent-proof, out of the agent's reach.
 # Findings that only the owner can clear do not block when the report lists
 # them under needsApproval; every other finding blocks with the attempt
 # number and the way out. After three blocks for the same findings the hook
@@ -49,16 +51,54 @@ if ! status=$(jq -er '.status' <<<"$out" 2>/dev/null); then
   say "'agent-proof gate' printed no status. Stopping is allowed; CI repeats the check."
 fi
 
+# A report that ends the task without DONE goes into the pull request too, so
+# it must be valid: an agent that stops honestly with BLOCKED should learn
+# that its report breaks the schema now, not from a red verdict later.
+case "$status" in
+  DONE | BLOCKED | QUESTION | TEST_DISPUTE) ;;
+  *)
+    rm -f "$counter"
+    exit 0
+    ;;
+esac
+
 if [[ "$status" != "DONE" ]]; then
-  rm -f "$counter"
+  invalid=$(jq -c '[.findings // [] | .[] | select(.rule == "AP-REPORT-001" and ((.message // "") | startswith("acceptance report invalid")))]' <<<"$out")
+  invalid_count=$(jq 'length' <<<"$invalid")
+  invalid_list=$(jq -r '.[] | "- \(.message)\(if .fix then " Fix: \(.fix)" else "" end)"' <<<"$invalid")
+  if [[ "$invalid_count" -eq 0 ]]; then
+    rm -f "$counter"
+    exit 0
+  fi
+  fingerprint="invalid-$status"
+  attempt=1
+  if [[ -f "$counter" ]]; then
+    read -r prev_attempt prev_fingerprint < "$counter"
+    [[ "$prev_fingerprint" = "$fingerprint" ]] && attempt=$((prev_attempt + 1))
+  fi
+  if [[ "$attempt" -gt "$max_blocks" ]]; then
+    rm -f "$counter"
+    say "the report says $status but is still invalid after $max_blocks attempts; CI will report it.
+$invalid_list"
+  fi
+  printf '%s %s\n' "$attempt" "$fingerprint" > "$counter"
+  jq -cn --arg reason "agent-proof: the report says $status, which is a fine way to stop, but the report itself is invalid (attempt $attempt of $max_blocks):
+$invalid_list
+Fix these fields in .agent-proof/report.md (keep the status) and stop again. 'agent-proof report template' prints every field." \
+    '{decision: "block", reason: $reason}'
   exit 0
 fi
+
+# What the CI verdict requires beyond the local gate (commit and ci, which
+# cannot exist before CI has run); empty when the report already has it.
+ci_requires=$(jq -r '.ciRequires // empty' <<<"$out")
 
 # Owner-only findings listed in the report do not block; all others do.
 blocking=$(jq -c '[.findings // [] | .[] | select(((.ownerOnly // false) and (.listedInReport // false)) | not)]' <<<"$out")
 count=$(jq 'length' <<<"$blocking")
 if [[ "$count" -eq 0 ]]; then
   rm -f "$counter"
+  [[ -n "$ci_requires" ]] && say "the DONE claim passed the local checks; $ci_requires."
   exit 0
 fi
 
@@ -71,7 +111,7 @@ if [[ -f "$counter" ]]; then
   fi
 fi
 
-summary=$(jq -r '.[] | "- \(.rule) \(.file // "")\(if .line then ":\(.line)" else "" end): \(.message)\(if .fix then " Fix: \(.fix)" else "" end)\(if .ownerOnly then " (only the owner can clear this: list it under needsApproval in the report)" else "" end)"' <<<"$blocking")
+summary=$(jq -r '.[] | "- \(.rule)\(if (.file // "") != "" then " \(.file)\(if .line then ":\(.line)" else "" end)" else "" end): \(.message)\(if .fix then " Fix: \(.fix)" else "" end)\(if .ownerOnly then " (only the owner can clear this: list it under needsApproval in the report)" else "" end)"' <<<"$blocking")
 
 if [[ "$attempt" -gt "$max_blocks" ]]; then
   rm -f "$counter"
@@ -87,6 +127,6 @@ fi
 printf '%s %s\n' "$attempt" "$fingerprint" > "$counter"
 jq -cn --arg reason "agent-proof: the report says DONE, but the fast checks found $count problem(s) (attempt $attempt of $max_blocks):
 $summary
-Fix them and stop again. If you cannot, set the report status to BLOCKED, QUESTION or TEST_DISPUTE, explain why, and stop." \
+Fix them and stop again. If you cannot, set the report status to BLOCKED, QUESTION or TEST_DISPUTE, explain why, and stop.${ci_requires:+ The local checks do not ask for commit and ci: $ci_requires.}" \
   '{decision: "block", reason: $reason}'
 exit 0

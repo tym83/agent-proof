@@ -9,7 +9,7 @@ The acceptance report is your account of the work. CI does not trust it: `agent-
 
 ## Where it lives
 
-- Locally in `.git/agent-proof/report.md`, which git never commits. `agent-proof task start <brief>` writes the skeleton there and resets the Stop hook's block counter; run it once at the start of every task.
+- Locally in `.agent-proof/report.md` at the root of the work tree. Edit it with the Write and Edit tools like any other file. `agent-proof task start <brief>` writes the skeleton there with a comment on every field, adds it to `.git/info/exclude` so it is never committed, and resets the Stop hook's block counter; run it once at the start of every task. `agent-proof report template` prints the full template with the field notes.
 - In the pull request body, between `<!-- agent-proof:report -->` and `<!-- /agent-proof:report -->`. Publish it with `agent-proof report push`; CI reads only the PR body.
 - The block is YAML validated against `schemas/acceptance-report.v1.json` (rule AP-REPORT-001).
 

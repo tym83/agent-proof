@@ -103,7 +103,7 @@ jobs:
       - name: shellcheck with the agent-proof config
         run: |
           cp configs/shell/.shellcheckrc .shellcheckrc
-          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh \
+          shellcheck plugin/hooks/*.sh plugin/skills/role-review/scripts/*.sh plugin/evals/*.sh plugin/evals/*/*.sh tests/hooks/*.sh tests/hooks/stub/* hack/*.sh \
             runners/web/test/*.sh configs/css/test.sh runners/art-director/run.sh runners/art-director/test/*.sh runners/art-director/test/stub/* runners/persona/run.sh runners/persona/test/*.sh runners/persona/test/stub/*
       - name: Plugin JSON files parse
         run: |
@@ -243,6 +243,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read # the CLI reads the PR body (report) and reviews (approvals)
+      actions: read # the CLI checks the CI job that a DONE report names
     uses: ./.github/workflows/acceptance.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
       version: ${{ needs.detect.outputs.release }}

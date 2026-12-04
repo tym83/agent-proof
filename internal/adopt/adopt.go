@@ -182,7 +182,7 @@ jobs:
 	if golang {
 		b.WriteString("    needs: [go]\n    if: ${{ always() }}\n")
 	}
-	fmt.Fprintf(&b, `    permissions: {contents: read, pull-requests: read}
+	fmt.Fprintf(&b, `    permissions: {contents: read, pull-requests: read, actions: read}
     uses: tym83/agent-proof/.github/workflows/acceptance.yml@%s # v%s
 `, ref, version)
 	if golang {

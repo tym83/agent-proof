@@ -62,7 +62,7 @@ Every step names the check that shows it is done. The plan is the contract: impl
 - Test phase: write failing tests for R1..Rn from this brief, without reading the implementation; commit them as `test(<scope>): ...`; show that they fail.
 - Implement phase: existing tests are read-only. Add new tests freely. If a test contradicts this brief, set status `TEST_DISPUTE` (test ID, the line of this brief it contradicts, reason, proposed resolution) and stop.
 - Unclear requirement: set status `QUESTION` with options and a recommendation, and stop.
-- Status lives in `.agent-proof/status`: `DONE`, `WIP`, `BLOCKED`, `QUESTION` or `TEST_DISPUTE`.
+- Status is the first field of the acceptance report in `.agent-proof/report.md`: `DONE`, `WIP`, `BLOCKED`, `QUESTION` or `TEST_DISPUTE`.
 
 ## Done when
 

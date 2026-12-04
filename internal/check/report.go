@@ -40,7 +40,7 @@ func reportValid(in *Input) ([]finding.Finding, error) {
 	if !in.ReportLoaded {
 		return nil, skip("no report source (--pr, --report or a local report)")
 	}
-	fix := "fill templates/acceptance-report.md between the report markers; the gate needs status DONE"
+	fix := "fill the YAML block between the report markers; 'agent-proof report template' prints every field with a note, and the gate needs status DONE"
 	var invalid *report.InvalidError
 	var f finding.Finding
 	switch {
@@ -54,11 +54,28 @@ func reportValid(in *Input) ([]finding.Finding, error) {
 		f = newFinding("AP-REPORT-001", "", 0, reportLocation, "status "+string(in.Report.Status),
 			"acceptance report status is "+string(in.Report.Status)+", not DONE")
 		fix = "finish the work and set status DONE, or wait for the owner to answer"
+	case in.CIRequired && len(ciProblems(in)) > 0:
+		f = newFinding("AP-REPORT-001", "", 0, reportLocation, "ci",
+			"the DONE report is not backed by CI: "+strings.Join(ciProblems(in), "; "))
+		fix = "set commit to the head commit SHA and ci.run to the URL of a job of this repository's CI that succeeded on that commit, then run agent-proof report push"
 	default:
 		return nil, nil
 	}
 	f.Fix = fix
 	return []finding.Finding{f}, nil
+}
+
+// ciProblems lists what a DONE report lacks for the CI verdict: the head
+// commit, the CI job, and what the engine found wrong with that job.
+func ciProblems(in *Input) []string {
+	var out []string
+	if in.Report.Commit == "" {
+		out = append(out, "commit is missing")
+	}
+	if in.Report.CI == nil {
+		out = append(out, "ci is missing")
+	}
+	return append(out, in.CIProblems...)
 }
 
 // reportMatchesEvidence is AP-REPORT-002: claims in the report that differ

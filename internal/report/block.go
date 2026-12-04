@@ -140,7 +140,12 @@ func SetStatus(text string, st Status) (string, error) {
 	begins, ends := markerLines(lines)
 	for i := begins[0] + 1; i < ends[0]; i++ {
 		if strings.HasPrefix(lines[i], "status:") {
-			lines[i] = "status: " + string(st)
+			// Keep the note after the value, if any.
+			note := ""
+			if j := strings.Index(lines[i], " #"); j >= 0 {
+				note = strings.TrimRight(lines[i][j:], " ")
+			}
+			lines[i] = "status: " + string(st) + note
 			return strings.Join(lines, "\n"), nil
 		}
 	}

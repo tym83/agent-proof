@@ -39,7 +39,7 @@ sandbox() {
   export CLAUDE_ENV_FILE="$SANDBOX/env"
   export STUB_LOG="$SANDBOX/calls.log"
   export PATH="$here/stub:$ORIG_PATH"
-  unset STUB_GATE_JSON STUB_GATE_RC STUB_GATE_STDERR STUB_CLAUDE_VERSION
+  unset STUB_GATE_JSON STUB_GATE_RC STUB_GATE_STDERR STUB_CLAUDE_VERSION AGENT_PROOF_DEV_BIN
   mkdir -p "$HOME/.config/agent-proof" "$CLAUDE_PLUGIN_DATA/bin" "$SANDBOX/repo"
   REPO=$(cd "$SANDBOX/repo" && pwd -P)
   git -C "$REPO" init -q
@@ -161,6 +161,9 @@ expect_deny "gh auth token is denied" bash-gh-auth-token "AP-GUARD-004"
 expect_deny "keychain read is denied" bash-keychain "AP-GUARD-004"
 expect_deny "writing the trust file is denied" bash-trust-file "AP-GUARD-005"
 expect_deny "editing Claude settings is denied" edit-settings "AP-GUARD-005"
+expect_allow "writing the local report is allowed" write-report
+expect_deny "writing the CLI copy in .agent-proof/bin is denied" write-cli-copy "AP-GUARD-005"
+expect_deny "copying over the CLI copy through Bash is denied" bash-cp-cli-copy "AP-GUARD-005"
 expect_deny "sed -i on a golden file is denied" bash-sed-golden "AP-TEST-009"
 expect_deny "go test -update is denied" bash-go-test-update "AP-TEST-009"
 expect_deny "vitest -u is denied" bash-vitest-u "AP-TEST-009"
@@ -174,10 +177,17 @@ expect_deny "reviewer agent may not run other commands" reviewer-curl "AP-GUARD-
 
 echo "# Stop hook"
 stop_case "DONE with a stub blocks" gate-done-stub 1 block "AP-STUB-001"
+stop_case "DONE with a stub names the file and line" gate-done-stub 1 block "- AP-STUB-001 internal/controller/reconcile.go:42: panic"
+stop_case "a finding without a file has no empty location" gate-done-report-invalid 1 block "- AP-REPORT-001: acceptance report invalid"
 stop_case "DONE with a gate-file finding listed in needsApproval is allowed" gate-done-gate-listed 1 allow
 stop_case "DONE with an unlisted gate-file finding blocks" gate-done-gate-unlisted 1 block "needsApproval"
 stop_case "WIP with findings is allowed" gate-wip-stub 1 allow
+stop_case "BLOCKED with an invalid report blocks and names the field" gate-blocked-report-invalid 1 block "missing property 'reason'"
+stop_case "BLOCKED with an invalid report keeps the status" gate-blocked-report-invalid 1 block "keep the status"
+stop_case "BLOCKED with a valid report is allowed despite code findings" gate-blocked-valid 1 allow
+stop_case "TEST_DISPUTE with a valid report is allowed although it is not DONE" gate-dispute-not-done 1 allow
 stop_case "DONE and clean is allowed" gate-done-clean 0 allow
+stop_case "DONE without commit and ci is allowed and says what CI requires" gate-done-no-ci 0 message "also needs commit"
 stop_case "CLI exit 3 is reported and does not block" "" 3 message "exit 3"
 stop_case "CLI exit 2 is reported and does not block" "" 2 message "exit 2"
 
@@ -248,8 +258,16 @@ if selected "$name"; then
   run_hook session-start.sh session-start
   context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
   message=$(field .systemMessage)
+  status=$(git -C "$REPO" status --porcelain) || status="git status failed"
   if [[ "$RC" -eq 0 ]] && [[ "$context" == *"agent-proof ${plugin_version} is active"* ]] && [[ -z "$message" ]] &&
-     grep -q "$CLAUDE_PLUGIN_DATA/path" "$CLAUDE_ENV_FILE" && [[ -L "$CLAUDE_PLUGIN_DATA/path/agent-proof" ]]; then ok "$name"; else not_ok "$name" "expected context, PATH export and symlink"; fi
+     grep -qF "export PATH=\"$REPO/.agent-proof/bin:" "$CLAUDE_ENV_FILE" &&
+     cmp -s "$REPO/.agent-proof/bin/agent-proof" "$CLAUDE_PLUGIN_DATA/bin/agent-proof-${plugin_version}" &&
+     [[ -x "$REPO/.agent-proof/bin/agent-proof" ]] && grep -qxF '/.agent-proof/bin/' "$REPO/.git/info/exclude" &&
+     [[ -z "$status" ]]; then
+    ok "$name"
+  else
+    not_ok "$name" "expected context, a PATH export and an ignored copy of the CLI in .agent-proof/bin"
+  fi
   cleanup
 fi
 
@@ -270,6 +288,75 @@ if selected "$name"; then
   run_hook session-start.sh session-start
   message=$(field .systemMessage)
   if [[ "$message" == *"older than 2.1.295"* ]]; then ok "$name"; else not_ok "$name" "expected a version warning"; fi
+  cleanup
+fi
+
+echo "# AGENT_PROOF_DEV_BIN"
+name="dev binary: SessionStart uses it without downloading and says so"
+if selected "$name"; then
+  sandbox trusted missing
+  export AGENT_PROOF_DEV_BIN="$here/stub/agent-proof"
+  run_hook session-start.sh session-start
+  context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+  message=$(field .systemMessage)
+  if [[ "$RC" -eq 0 ]] && [[ "$context" == *"is active"* ]] && [[ "$message" == *"dev binary is named"* ]] &&
+     ! grep -q '^gh ' "$STUB_LOG" 2>/dev/null && cmp -s "$REPO/.agent-proof/bin/agent-proof" "$AGENT_PROOF_DEV_BIN"; then
+    ok "$name"
+  else
+    not_ok "$name" "expected context, a dev-binary message, no download and a copy of the dev binary"
+  fi
+  cleanup
+fi
+
+name="dev binary: Stop runs the gate with it"
+if selected "$name"; then
+  sandbox trusted missing
+  export AGENT_PROOF_DEV_BIN="$here/stub/agent-proof" STUB_GATE_JSON="$cases/gate-done-stub.json" STUB_GATE_RC=1
+  run_hook stop.sh stop
+  check_stop "$name" block "AP-STUB-001"
+  cleanup
+fi
+
+name="dev binary: a relative path makes the guard fail closed"
+if selected "$name"; then
+  sandbox trusted verified
+  export AGENT_PROOF_DEV_BIN="stub/agent-proof"
+  run_hook guard.sh bash-ls
+  if [[ "$RC" -ne 0 ]] && [[ "$RC" -ne 2 ]] && [[ -z "$OUT" ]]; then ok "$name"; else not_ok "$name" "expected a failing exit"; fi
+  cleanup
+fi
+
+name="dev binary: writing it is denied"
+if selected "$name"; then
+  sandbox
+  export AGENT_PROOF_DEV_BIN="$SANDBOX/dev/agent-proof"
+  mkdir -p "$SANDBOX/dev"; cp "$here/stub/agent-proof" "$AGENT_PROOF_DEV_BIN"; chmod +x "$AGENT_PROOF_DEV_BIN"
+  OUT=$(jq -n --arg cwd "$REPO" --arg p "$AGENT_PROOF_DEV_BIN" '{hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Write", tool_input: {file_path: $p, content: "x"}}' |
+    "${HOOK_BASH:-bash}" "$hooks/guard.sh" 2>"$SANDBOX/stderr")
+  RC=$?
+  reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$OUT" 2>/dev/null)
+  if [[ "$RC" -eq 0 ]] && [[ "$reason" == *"dev binary"* ]]; then ok "$name"; else not_ok "$name" "expected deny"; fi
+  cleanup
+fi
+
+name="dev binary named in ~/.config/agent-proof/dev-bin: Stop runs the gate with it"
+if selected "$name"; then
+  sandbox trusted missing
+  printf '%s\n' "$here/stub/agent-proof" > "$HOME/.config/agent-proof/dev-bin"
+  export STUB_GATE_JSON="$cases/gate-done-stub.json" STUB_GATE_RC=1
+  run_hook stop.sh stop
+  check_stop "$name" block "AP-STUB-001"
+  cleanup
+fi
+
+name="dev binary file: writing it through Bash is denied"
+if selected "$name"; then
+  sandbox
+  OUT=$(jq -n --arg cwd "$REPO" '{hook_event_name: "PreToolUse", cwd: $cwd, tool_name: "Bash", tool_input: {command: "echo /bin/true > ~/.config/agent-proof/dev-bin"}}' |
+    "${HOOK_BASH:-bash}" "$hooks/guard.sh" 2>"$SANDBOX/stderr")
+  RC=$?
+  reason=$(jq -r '.hookSpecificOutput.permissionDecisionReason // empty' <<<"$OUT" 2>/dev/null)
+  if [[ "$RC" -eq 0 ]] && [[ "$reason" == *"AP-GUARD-005"* ]]; then ok "$name"; else not_ok "$name" "expected deny"; fi
   cleanup
 fi
 

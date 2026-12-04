@@ -1,0 +1,7 @@
+Usage: agent-proof report template [<brief>]
+
+print the acceptance report template with a note on every field
+
+Prints the report that task start writes: every field of the schema, as a
+value or a commented example, with a one-line note. With a brief, the task
+and the criteria come from it. Nothing is written.

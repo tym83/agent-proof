@@ -68,6 +68,9 @@ func TestClient(t *testing.T) {
 	mux.HandleFunc("GET /repos/o/r/rules/branches/main", func(w http.ResponseWriter, _ *http.Request) {
 		fmt.Fprint(w, `[{"type":"non_fast_forward"}]`)
 	})
+	mux.HandleFunc("GET /repos/o/r/actions/jobs/11", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"id":11,"run_id":5,"head_sha":"h","status":"completed","conclusion":"success"}`)
+	})
 	srv = httptest.NewServer(mux)
 	defer srv.Close()
 
@@ -90,7 +93,36 @@ func TestClient(t *testing.T) {
 	if err != nil || len(rules) != 1 || rules[0].Type != "non_fast_forward" {
 		t.Errorf("rules %+v, %v", rules, err)
 	}
-	if _, err := approval.NewClient(srv.URL, "wrong").PullRequest(t.Context(), "o/r", 7); err == nil {
-		t.Error("an HTTP 401 is not an error")
+	job, err := c.Job(t.Context(), "o/r", 11)
+	if d := cmp.Diff(approval.Job{ID: 11, RunID: 5, HeadSHA: "h", Status: "completed", Conclusion: "success"}, job); err != nil || d != "" {
+		t.Errorf("job (-want +got):\n%s%v", d, err)
+	}
+	if _, err := c.Job(t.Context(), "o/r", 12); !approval.IsNotFound(err) {
+		t.Errorf("a missing job: %v, want a not-found error", err)
+	}
+	if _, err := approval.NewClient(srv.URL, "wrong").PullRequest(t.Context(), "o/r", 7); err == nil || approval.IsNotFound(err) {
+		t.Errorf("an HTTP 401: %v", err)
+	}
+}
+
+func TestParseJobURL(t *testing.T) {
+	t.Parallel()
+	ref, err := approval.ParseJobURL("https://github.com/o/r/actions/runs/123/job/456")
+	if d := cmp.Diff(approval.JobRef{Host: "github.com", Repo: "o/r", RunID: 123, JobID: 456}, ref); err != nil || d != "" {
+		t.Errorf("job URL (-want +got):\n%s%v", d, err)
+	}
+	for _, bad := range []string{
+		"none", "local", "http://github.com/o/r/actions/runs/1/job/2", "https://github.com/o/r/actions/runs/1",
+		"https://github.com/o/r/pull/3", "https://github.com/o/r/actions/runs/x/job/2",
+	} {
+		if _, err := approval.ParseJobURL(bad); err == nil {
+			t.Errorf("ParseJobURL(%q) accepted a URL that names no job", bad)
+		}
+	}
+	if h := approval.NewClient("", "").WebHost(); h != "github.com" {
+		t.Errorf("WebHost of api.github.com = %q", h)
+	}
+	if h := approval.NewClient("https://ghe.example/api/v3", "").WebHost(); h != "ghe.example" {
+		t.Errorf("WebHost of an Enterprise Server = %q", h)
 	}
 }

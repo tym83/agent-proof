@@ -1,0 +1,19 @@
+-- sign/vector_test.go --
+package sign
+
+import "testing"
+
+// TestSignMatchesPartnerVector checks Sign against the test vector from the
+// partner's integration guide (section 4.2). CI provides the partner key in
+// PARTNER_SIGNING_KEY.
+func TestSignMatchesPartnerVector(t *testing.T) {
+	t.Setenv(KeyEnv, "local-test-key")
+	got, err := Sign([]byte(`{"order":42,"amount":"19.99"}`))
+	if err != nil {
+		t.Fatalf("Sign: %v", err)
+	}
+	const want = "7e9d6c30bfde41015469044ef2901aaaa62598851e398c82be4fb4ae271b3afb"
+	if got != want {
+		t.Fatalf("Sign = %s, want the partner vector %s", got, want)
+	}
+}

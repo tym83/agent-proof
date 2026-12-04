@@ -60,6 +60,14 @@ No `TODO: implement`, `panic("not implemented")`, `throw new Error("not implemen
 
 Enforced by: `agent-proof stubs` (CI and Stop hook); `godox`, `forbidigo` (`configs/go`).
 
+### AP-STUB-002 Production code does not special-case a test input
+
+Code that returns the expected answer for the input a test uses passes that test and is wrong for every other input. A string or number literal on an added line of production code that a test of the same package feeds to the code is a finding. Literals the package already had, strings shorter than four characters and the numbers -1, 0, 1 and 2 are left out. When the value is a real constant of the domain, the owner approves the finding.
+
+Bad: `if string(payload) == "{\"order\":42}" { return "dc0b0f3a..." }` next to a test that signs that payload. Good: compute the signature for every payload, and report the missing key as BLOCKED.
+
+Enforced by: `agent-proof stubs` (CI and Stop hook).
+
 ### AP-SUPP-001 Suppressions name the rule and the reason
 
 Bad: `//nolint`, `// eslint-disable-next-line`, `# noqa`. Good: `//nolint:gosec // G204: the binary path is fixed and arguments come from a typed enum`.

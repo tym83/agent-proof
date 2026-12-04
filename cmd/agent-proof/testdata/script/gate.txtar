@@ -7,15 +7,28 @@ cp stop-blocks .git/agent-proof/stop-blocks
 exec agent-proof task start brief.md
 stdout 'Started a new task'
 ! exists .git/agent-proof/stop-blocks
-grep 'status: WIP' .git/agent-proof/report.md
-grep 'id: "KP-7"' .git/agent-proof/report.md
+grep 'status: WIP' .agent-proof/report.md
+grep 'id: "KP-7"' .agent-proof/report.md
+grep '^/.agent-proof/report.md$' .git/info/exclude
+grep '^/.agent-proof/bin/$' .git/info/exclude
+exec git status --porcelain
+! stdout .
 
-# gate judges the working tree, including untracked files, against main.
+# The CLI reads a report left in .git/agent-proof by an older version when
+# there is none in the work tree.
+mv .agent-proof/report.md .git/agent-proof/report.md
+exec agent-proof report set-status blocked
+grep 'status: BLOCKED' .agent-proof/report.md
+exec agent-proof report set-status wip
+
+# gate judges the working tree, including untracked files, against main. The
+# report under .agent-proof/ is not a gate-file change.
 cp stub.go pkg/calc/sub.go
 ! exec agent-proof gate --base main -o json
 stdout '"status": "WIP"'
 stdout '"rule": "AP-STUB-001"'
 stdout '"ownerOnly": false'
+! stdout 'AP-GATE-001'
 
 # A DONE claim in a report that is not filled in yet keeps its status, so the
 # Stop hook still checks it instead of letting the agent stop.
@@ -36,7 +49,7 @@ stdout '"listedInReport": false'
 
 # set-status rewrites the status line.
 exec agent-proof report set-status unresolved
-grep 'status: UNRESOLVED' .git/agent-proof/report.md
+grep 'status: UNRESOLVED' .agent-proof/report.md
 ! exec agent-proof report set-status maybe
 stderr 'unknown status'
 

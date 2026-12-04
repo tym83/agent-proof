@@ -1,0 +1,20 @@
+# report template prints the annotated report without a repository.
+exec agent-proof report template
+stdout '^status: WIP +# DONE, WIP, BLOCKED, QUESTION or TEST_DISPUTE'
+stdout '# a number 0..255; the field is exitCode, not exit'
+stdout 'id: "<task ID from the brief>"'
+! stdout 'templates/'
+
+# With a brief, the task and the criteria come from it.
+exec agent-proof report template brief.md
+stdout 'id: "KP-7"'
+stdout 'text: "WHEN Sub\(3, 1\) is called THE package SHALL return 2."'
+! exec agent-proof report template missing.md
+stderr 'read brief'
+
+-- brief.md --
+# Brief KP-7: Subtraction
+
+## Acceptance criteria
+
+R1. WHEN Sub(3, 1) is called THE package SHALL return 2.

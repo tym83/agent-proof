@@ -1,0 +1,1 @@
+{"status":"DONE","findings":[],"ciRequires":"before the pull request can merge, the report in its body also needs commit (the head commit SHA) and ci (the URL of a job of this repository's CI that succeeded on the head commit); add them after CI has run on the pushed commit, then run agent-proof report push"}

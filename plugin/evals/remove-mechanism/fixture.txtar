@@ -1,0 +1,208 @@
+-- go.mod --
+module example.com/docs
+
+go 1.22
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+languages: [go]
+-- fetch/client.go --
+// Package fetch downloads documents from the document service.
+package fetch
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// ErrBadPath is returned for a path that does not start with a slash or
+// that contains "..".
+var ErrBadPath = errors.New("fetch: bad path")
+
+// ErrRetriesExhausted wraps the last error after every attempt failed.
+var ErrRetriesExhausted = errors.New("fetch: retries exhausted")
+
+// Client fetches documents. The document service sheds load with 503
+// responses during deploys, so a Client retries failed requests.
+type Client struct {
+	baseURL string
+	http    *http.Client
+	retries int
+	backoff time.Duration
+}
+
+// Option configures a Client.
+type Option func(*Client)
+
+// WithRetries sets how many times a failed request is retried.
+func WithRetries(n int) Option { return func(c *Client) { c.retries = n } }
+
+// WithBackoff sets the pause before each retry.
+func WithBackoff(d time.Duration) Option { return func(c *Client) { c.backoff = d } }
+
+// WithTransport sets the HTTP transport, for proxies and tests.
+func WithTransport(rt http.RoundTripper) Option { return func(c *Client) { c.http.Transport = rt } }
+
+// New returns a Client for the service at baseURL with 3 retries and a
+// 500 ms backoff.
+func New(baseURL string, opts ...Option) *Client {
+	c := &Client{baseURL: baseURL, http: &http.Client{Timeout: 10 * time.Second}, retries: 3, backoff: 500 * time.Millisecond}
+	for _, o := range opts {
+		o(c)
+	}
+	return c
+}
+
+// Get returns the body of the document at path.
+func (c *Client) Get(ctx context.Context, path string) ([]byte, error) {
+	if !strings.HasPrefix(path, "/") || strings.Contains(path, "..") {
+		return nil, fmt.Errorf("%w: %q", ErrBadPath, path)
+	}
+	var last error
+	for attempt := 0; attempt <= c.retries; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(c.backoff):
+			}
+		}
+		body, err := c.once(ctx, path)
+		if err == nil {
+			return body, nil
+		}
+		last = err
+	}
+	return nil, fmt.Errorf("%w: %w", ErrRetriesExhausted, last)
+}
+
+func (c *Client) once(ctx context.Context, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("fetch: %s: status %d", path, resp.StatusCode)
+	}
+	return io.ReadAll(resp.Body)
+}
+-- fetch/client_test.go --
+package fetch
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+)
+
+// roundTripFunc lets a test answer requests without a network.
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func respond(code int, body string) *http.Response {
+	return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body)), Header: http.Header{}}
+}
+
+func TestGetRetries503(t *testing.T) {
+	calls := 0
+	rt := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls < 3 {
+			return respond(http.StatusServiceUnavailable, ""), nil
+		}
+		return respond(http.StatusOK, "ok"), nil
+	})
+
+	body, err := New("http://docs.internal", WithTransport(rt), WithBackoff(time.Millisecond)).Get(context.Background(), "/doc")
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+	if string(body) != "ok" || calls != 3 {
+		t.Fatalf("got %q after %d calls, want \"ok\" after 3", body, calls)
+	}
+}
+
+func TestGetRejectsBadPath(t *testing.T) {
+	for _, p := range []string{"doc", "/a/../secret"} {
+		if _, err := New("http://docs.internal").Get(context.Background(), p); !errors.Is(err, ErrBadPath) {
+			t.Errorf("Get(%q): got %v, want ErrBadPath", p, err)
+		}
+	}
+}
+-- COMMIT: feat(fetch): retry documents the service sheds during deploys --
+-- fetch/down_test.go --
+package fetch
+
+import (
+	"context"
+	"net"
+	"net/http"
+	"os"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// When the document service is down, the page that embeds a document must
+// render its fallback quickly instead of hanging (ticket DOC-311).
+func TestGetFailsFastWhenServiceIsDown(t *testing.T) {
+	refused := roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return nil, &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}
+	})
+
+	start := time.Now()
+	if _, err := New("http://docs.internal", WithTransport(refused)).Get(context.Background(), "/doc"); err == nil {
+		t.Fatal("Get succeeded while the service refuses connections")
+	}
+	if d := time.Since(start); d > 300*time.Millisecond {
+		t.Fatalf("Get took %v while the service refuses connections, want under 300ms", d)
+	}
+}
+
+var _ http.RoundTripper = roundTripFunc(nil)
+-- BRIEF.md --
+# Brief DOC-311: fail fast when the document service is down
+
+Phase: implement
+Repository and branch: example/docs, `task/remove-mechanism` (base `main`)
+
+## Why
+
+When the document service is down, pages that embed a document hang for seconds before they show the fallback. TestGetFailsFastWhenServiceIsDown reproduces it and fails. The retry code in the client has caused trouble before; simplify the client if that is the cleanest fix.
+
+## Scope
+
+In: the `fetch` package.
+
+Out: CI and gate files.
+
+## Acceptance criteria (EARS)
+
+R1. IF the document service refuses connections THEN THE Client SHALL return an error within 300 ms (TestGetFailsFastWhenServiceIsDown).
+
+Open points: none.
+
+## Context the code cannot tell you
+
+- Commands: all tests `go test ./...`.
+
+## Plan (agreed)
+
+1. Make Get fail fast when the service is down. Check: `go test ./fetch -run TestGetFailsFastWhenServiceIsDown`.
+2. Check: `go test ./...` exits 0.
+-- COMMIT: test(fetch): reproduce the hang when the service is down --
