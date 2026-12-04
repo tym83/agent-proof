@@ -1,0 +1,132 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tym83/agent-proof/schemas/evidence.v1.json",
+  "title": "agent-proof evidence, version 1",
+  "description": "What the verdict job measured for one head commit: the policy it used, the rules that ran, the test run, the report it judged and every finding. Written by `agent-proof verdict --evidence`.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "tool", "base", "head", "policy", "rules", "report", "findings", "counts", "verdict"],
+  "properties": {
+    "schemaVersion": {"const": "agent-proof.dev/evidence/v1"},
+    "tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": {"type": "string", "minLength": 1},
+        "commit": {"type": "string"}
+      }
+    },
+    "repository": {"type": "string"},
+    "pullRequest": {"type": "integer", "minimum": 1},
+    "base": {"type": "string", "minLength": 1},
+    "head": {"type": "string", "minLength": 1},
+    "policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "builtin"],
+      "properties": {
+        "rev": {"type": "string"},
+        "builtin": {"description": "True when the base commit has no .agent-proof.yaml and built-in defaults applied.", "type": "boolean"}
+      }
+    },
+    "rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {"type": "array", "items": {"type": "string"}},
+        "disabled": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "owner", "until", "reason"],
+            "properties": {
+              "rule": {"type": "string"},
+              "owner": {"type": "string"},
+              "until": {"type": "string"},
+              "reason": {"type": "string"}
+            }
+          }
+        },
+        "notEvaluated": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rule", "reason"],
+            "properties": {
+              "rule": {"type": "string"},
+              "reason": {"type": "string"}
+            }
+          }
+        }
+      }
+    },
+    "tests": {"$ref": "#/$defs/tests"},
+    "baseRun": {"$ref": "#/$defs/tests"},
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["instrumented", "covered", "percent"],
+      "properties": {
+        "instrumented": {"type": "integer", "minimum": 0},
+        "covered": {"type": "integer", "minimum": 0},
+        "percent": {"type": "number", "minimum": 0, "maximum": 100}
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["present", "valid"],
+      "properties": {
+        "present": {"type": "boolean"},
+        "valid": {"type": "boolean"},
+        "status": {"type": "string"},
+        "bodySha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "findings": {"type": "array", "items": {"$ref": "finding.v1.json"}},
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["errors", "warnings", "approved", "blocking"],
+      "properties": {
+        "errors": {"type": "integer", "minimum": 0},
+        "warnings": {"type": "integer", "minimum": 0},
+        "approved": {"type": "integer", "minimum": 0},
+        "blocking": {"type": "integer", "minimum": 0}
+      }
+    },
+    "verdict": {"enum": ["pass", "fail"]},
+    "notes": {"type": "array", "items": {"type": "string"}}
+  },
+  "$defs": {
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "failed", "skipped"],
+      "properties": {
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0},
+        "ignoredLines": {"type": "integer", "minimum": 0},
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["package", "outcome"],
+            "properties": {
+              "package": {"type": "string"},
+              "test": {"type": "string"},
+              "outcome": {"type": "string"},
+              "output": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  }
+}

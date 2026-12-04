@@ -1,0 +1,9 @@
+Usage: agent-proof report set-status [flags] <status>
+
+set the status of the local report
+
+Rewrites the status line of .git/agent-proof/report.md. The Stop hook uses it to set UNRESOLVED.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")

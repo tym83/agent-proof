@@ -1,0 +1,24 @@
+agent-proof decides from the base branch's policy whether a pull request may be merged.
+
+Usage: agent-proof <command> [flags]
+
+Commands:
+  init               write the policy, the caller workflow and CODEOWNERS lines; print the ruleset
+  verdict            run every CI check; write evidence.json, annotations and the job summary
+  gate               fast local checks of the working tree for the Stop hook
+  protect            gate files, policy, CI harness and suppressions (AP-GATE, AP-CI, AP-SUPP)
+  tests              removed, weakened, skipped, hollow and failing tests (AP-TEST, AP-PROD)
+  stubs              placeholders in added code (AP-STUB-001)
+  api                removed exported symbols, flags, chart values and CRD fields (AP-API-001)
+  size               changed lines over the limit (AP-SIZE-001)
+  report             validate the acceptance report against the schema and the evidence (AP-REPORT)
+  report push        publish .git/agent-proof/report.md to the pull request body
+  report set-status  set the status of the local report
+  task start         reset the report and the block counter for a new task
+  explain            print the rationale, check and fix of a rule
+  config             print the effective policy of a revision with the source of each value
+  rules              validate the rule registry and list its rules
+  version            print the version, the commit and the rules this binary enforces
+
+Exit codes: 0 clean, 1 findings, 2 usage error, 3 infrastructure error.
+Run 'agent-proof <command> --help' for the flags of a command.

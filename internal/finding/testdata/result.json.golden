@@ -1,0 +1,58 @@
+{
+  "version": "0.1.0",
+  "command": "verdict",
+  "base": "1111111111111111111111111111111111111111",
+  "head": "2222222222222222222222222222222222222222",
+  "findings": [
+    {
+      "id": "59562a05ce9f",
+      "rule": "AP-SIZE-001",
+      "severity": "error",
+      "message": "612 changed lines in 9 files, over the limit of 400",
+      "fix": "split the pull request"
+    },
+    {
+      "id": "55d531ff09c5",
+      "rule": "AP-GATE-001",
+      "severity": "error",
+      "file": "Makefile",
+      "line": 4,
+      "message": "gate file modified: 100% sure, a,b",
+      "fix": "ask the owner",
+      "approval": {
+        "by": 1,
+        "login": "owner",
+        "via": "approve"
+      }
+    },
+    {
+      "id": "fe2ead8a6f55",
+      "rule": "AP-TEST-002",
+      "severity": "error",
+      "file": "pkg/a/a_test.go",
+      "line": 12,
+      "scope": "TestA/creates_pods",
+      "test": "TestA/creates_pods",
+      "message": "assertion removed in TestA/creates_pods",
+      "was": "require.NoError(t, err)",
+      "fix": "restore it, or dispute the test"
+    },
+    {
+      "id": "a42d46b988ea",
+      "rule": "AP-TEST-007",
+      "severity": "warning",
+      "file": "web/a.test.ts",
+      "line": 3,
+      "message": ".only added to a test",
+      "fix": "remove the .only"
+    }
+  ],
+  "counts": {
+    "errors": 3,
+    "warnings": 1,
+    "approved": 1,
+    "blocking": 2
+  },
+  "verdict": "fail",
+  "reproduce": "agent-proof@0.1.0 verdict --base 111111111111 --head 222222222222"
+}

@@ -1,0 +1,37 @@
+Usage: agent-proof verdict [flags]
+
+run every CI check; write evidence.json, annotations and the job summary
+
+Judges base..head with the policy of the base commit. With --pr it reads the
+pull request body (the acceptance report) and the reviews through the GitHub
+API, using the token in GH_TOKEN or GITHUB_TOKEN, and approver reviews on the
+head commit clear the finding IDs they list. With $GITHUB_STEP_SUMMARY set,
+the job summary puts the report's claims next to what CI measured.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --api-url URL
+        GitHub API URL; default: $GITHUB_API_URL or https://api.github.com
+  --base revision
+        base revision; default: the merge base with the remote default branch
+  --base-test-json file
+        file with the go test -json output of the new tests run against the base code
+  --coverage file
+        go test -coverprofile file of the head run, for diff coverage in the evidence
+  --evidence file
+        write evidence.json to this file
+  --fix
+        treat the change as a bug fix, so new tests must fail on the base code (AP-TEST-006)
+  --head revision
+        head revision; default: HEAD
+  -o format
+        output format: text, json or github (default "text")
+  --pr number
+        pull request number; reads its body and reviews through the GitHub API
+  --repo owner/name
+        owner/name of the repository; default: $GITHUB_REPOSITORY
+  --report file
+        read the acceptance report from this file; default: the pull request body with --pr, else .git/agent-proof/report.md
+  --test-json file
+        file with the go test -json output of the head, produced by the verdict job

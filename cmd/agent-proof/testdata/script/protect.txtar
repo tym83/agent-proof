@@ -1,0 +1,19 @@
+# protect --check prints rule, kind and path for each protected path.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+! exec agent-proof protect --check -- Makefile pkg/a.go pkg/testdata/out.golden $WORK/.github/workflows/ci.yml
+cmp stdout want.txt
+exec agent-proof protect --check pkg/a.go
+! stdout .
+! exec agent-proof protect --check
+stderr 'needs at least one path'
+
+-- go.mod --
+module example.com/m
+-- pkg/a.go --
+package a
+-- want.txt --
+AP-GATE-001	gate	Makefile
+AP-TEST-009	golden	pkg/testdata/out.golden
+AP-GATE-001	gate	.github/workflows/ci.yml

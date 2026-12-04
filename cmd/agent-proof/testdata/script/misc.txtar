@@ -1,0 +1,14 @@
+# version, explain and rules work without a repository.
+exec agent-proof version
+stdout '^agent-proof 0\.1\.0'
+stdout 'AP-TEST-002'
+exec agent-proof version -o json
+stdout '"version": "0.1.0"'
+exec agent-proof explain ap-test-002
+stdout 'AP-TEST-002'
+! exec agent-proof explain AP-NOPE-001
+stderr 'not in the registry'
+exec agent-proof rules
+stdout 'AP-GATE-001'
+! exec agent-proof frobnicate
+stderr 'unknown command'

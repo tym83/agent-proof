@@ -1,0 +1,24 @@
+# init writes the policy, the caller workflow and CODEOWNERS lines.
+exec agent-proof init --approver 12345 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Languages: go'
+stdout 'wrote .agent-proof.yaml'
+stdout 'gh api -X POST repos/OWNER/REPO/rulesets'
+grep 'approvers: \[12345\]' .agent-proof.yaml
+grep 'uses: tym83/agent-proof/.github/workflows/go.yml@0123456789abcdef0123456789abcdef01234567' .github/workflows/agent-proof.yml
+grep '/.agent-proof.yaml @owner' .github/CODEOWNERS
+grep '^\* @team' .github/CODEOWNERS
+
+# A second run keeps what exists.
+exec agent-proof init --approver 12345 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'kept existing .agent-proof.yaml'
+
+# Bad input is a usage error.
+! exec agent-proof init --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stderr 'at least one approver'
+! exec agent-proof init --approver tym83 --codeowner @owner
+stderr 'not a numeric GitHub user ID'
+
+-- go.mod --
+module example.com/m
+-- .github/CODEOWNERS --
+* @team
