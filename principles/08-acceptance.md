@@ -66,7 +66,7 @@ Enforced by: `agent-proof protect` (CI); PreToolUse guard as early feedback; COD
 
 ### AP-GATE-002 The policy cannot be weakened from the pull request it judges
 
-CI reads `.agent-proof.yaml` from the base commit. A head that disables a rule, widens an exclude or raises a limit is a finding.
+CI reads `.agent-proof.yaml` from the base commit. A head that disables a rule, widens an exclude or raises a limit is a finding. A change of `enforcement` is a finding in both directions, so a pull request can neither switch its own repository to advisory nor leave advisory mode without the owner.
 
 Enforced by: `agent-proof protect` (semantic diff of the policy).
 
@@ -111,6 +111,8 @@ Enforced by: `plugin/hooks/guard.sh` (PreToolUse).
 The base branch has a ruleset that requires the `agent-proof / verdict` check, code-owner review for gate files, dismissal of stale approvals and no force pushes, and CODEOWNERS lists the gate files. `agent-proof init` prints this setup. Without it a green verdict protects nothing, so its absence is a finding.
 
 Enforced by: `agent-proof verdict` (GitHub rules API and CODEOWNERS, read-only).
+
+A repository whose base policy sets `enforcement: advisory` expects no ruleset. Its verdict evaluates every rule and shows the findings as warnings in the annotations and the job summary, but exits 0, so a pull request can merge on otherwise green CI. AP-REPO-001 is listed as not evaluated there. The plugin does not change with the mode: the local gate and the Stop hook still block a false DONE in an advisory repository. Advisory mode suits repositories where the owner wants the agents' work measured but not held up; code that must not merge with findings stays strict, the default.
 
 ### A-05 Only the owner clears a finding
 
