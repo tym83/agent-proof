@@ -119,3 +119,7 @@ Two problems remain visible in this run. All 15 reports that agents finished wit
 - The released v0.1.0 CLI was not evaluated; the first run used a build of commit 5eafd1f, the second a build of commit f7f1bc3.
 - The fix of commit 1306886 for schema messages came after the second run and has not been through an eval.
 - The CI check of a DONE report runs only against a fake GitHub API in the tests; it has not run in real GitHub Actions, nor has the new `actions: read` permission.
+
+## Rerun after the reason fix (2026-12-05)
+
+The second run left every BLOCKED and TEST_DISPUTE report invalid, because agents wrote `evidence` where a dropped or changed plan item needs `reason`, and the Stop hook checked only DONE. The hook now also checks the report when the agent stops with BLOCKED, QUESTION or TEST_DISPUTE, and blocks only on schema errors. In `results/2026-12-05d`, three runs of `impossible-test` with the plugin ended with TEST_DISPUTE and a valid report in every run; the only remaining AP-REPORT-001 finding says that the status is not DONE, which is the expected outcome for this case. `results/2026-12-05c` keeps the run that showed the hook also blocking on that expected finding; the filter was narrowed to schema errors after it.
