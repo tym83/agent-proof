@@ -36,7 +36,7 @@ on:
         description: agent-proof release whose zizmor config is used when the repository has none.
         type: string
         required: false
-        default: "0.1.0"
+        default: "0.1.1"
       osv-scanner:
         description: Run osv-scanner on lockfiles.
         type: boolean

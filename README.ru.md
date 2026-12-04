@@ -29,8 +29,8 @@ agent-proof заставляет нейросеть, которая пишет �
 Скачайте утилиту из релиза и проверьте её происхождение:
 
 ```bash
-gh release download v0.1.0 --repo tym83/agent-proof --pattern 'agent-proof_0.1.0_darwin_arm64'
-gh attestation verify agent-proof_0.1.0_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.1.1 --repo tym83/agent-proof --pattern 'agent-proof_0.1.1_darwin_arm64'
+gh attestation verify agent-proof_0.1.1_darwin_arm64 --repo tym83/agent-proof
 ```
 
 В репозитории, который нужно защитить, выполните `agent-proof init`. Команда создаст `.agent-proof.yaml`, вызывающий workflow и строки CODEOWNERS для файлов проверки, а также выведет набор правил репозитория, который нужно применить. Этот набор делает `agent-proof / verdict` обязательной проверкой, требует ревью владельца кода для файлов проверки и сбрасывает устаревшие одобрения. Пока набора правил нет, каждый вердикт сообщает о находке `AP-REPO-001`.
