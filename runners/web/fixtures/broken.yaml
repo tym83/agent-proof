@@ -1,0 +1,6 @@
+# Site check of the broken fixture page; U-08, U-09 and U-10 must fail.
+apiVersion: agent-proof.dev/v1
+kind: WebCheck
+baseURL: http://127.0.0.1:8765
+routes:
+  - /broken.html

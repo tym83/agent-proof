@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Broken fixture</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; font: 16px/1.5 sans-serif; }
+    .wide { width: 1600px; background: #eee; }
+    .faint { color: #bbbbbb; background: #ffffff; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Broken fixture</h1>
+    <!-- U-09 overflow: a block wider than any phone. -->
+    <div class="wide">This block is 1600 px wide and makes the page scroll sideways.</div>
+    <!-- U-08: text below the contrast minimum, an image without alt text. -->
+    <p class="faint">Grey on white below the WCAG contrast minimum.</p>
+    <img src="photo.png">
+    <!-- U-10: a missing placeholder image, a stretched image and lorem ipsum. -->
+    <img src="img/placeholder-hero.png" alt="Hero">
+    <img src="photo.png" alt="Stretched" style="width: 100px; height: 100px">
+    <p>Lorem ipsum dolor sit amet. Pricing is coming soon.</p>
+  </main>
+  <script>
+    // U-09 console: an error in the console and a request that fails with 404.
+    console.error('fixture: something broke');
+    fetch('missing.json').catch(() => {});
+  </script>
+</body>
+</html>

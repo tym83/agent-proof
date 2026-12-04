@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/tym83/agent-proof/schemas/web-result.v1.json",
+  "title": "agent-proof site check result, version 1",
+  "description": "web-result.json written by the site check in runners/web: one entry per rule, route, viewport and theme. Evidence paths are relative to the directory of this file.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "baseURL", "config", "playwrightVersion", "startedAt", "finishedAt", "status", "summary", "results"],
+  "properties": {
+    "apiVersion": {"const": "agent-proof.dev/v1"},
+    "kind": {"const": "WebResult"},
+    "baseURL": {"type": "string", "pattern": "^https?://"},
+    "config": {"description": "Path of the agent-proof-web.yaml that was used.", "type": "string"},
+    "playwrightVersion": {"type": "string"},
+    "startedAt": {"type": "string", "format": "date-time"},
+    "finishedAt": {"type": "string", "format": "date-time"},
+    "status": {"description": "fail when any test failed or the run broke.", "enum": ["pass", "fail"]},
+    "summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["total", "passed", "failed", "skipped"],
+      "properties": {
+        "total": {"type": "integer", "minimum": 0},
+        "passed": {"type": "integer", "minimum": 0},
+        "failed": {"type": "integer", "minimum": 0},
+        "skipped": {"type": "integer", "minimum": 0}
+      }
+    },
+    "results": {"type": "array", "items": {"$ref": "#/$defs/result"}}
+  },
+  "$defs": {
+    "result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rule", "check", "title", "route", "viewport", "theme", "status", "problems", "ignored", "notes", "evidence"],
+      "properties": {
+        "rule": {"enum": ["U-08", "U-09", "U-10", "U-12"]},
+        "check": {
+          "description": "axe (U-08), overflow and console (U-09), placeholders (U-10), visual (U-12).",
+          "enum": ["axe", "overflow", "console", "placeholders", "visual"]
+        },
+        "title": {"description": "Playwright test title; stable between runs.", "type": "string", "minLength": 1},
+        "route": {"type": "string", "pattern": "^/"},
+        "viewport": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["name", "width", "height"],
+          "properties": {
+            "name": {"type": "string"},
+            "width": {"type": "integer", "minimum": 1},
+            "height": {"type": "integer", "minimum": 1}
+          }
+        },
+        "theme": {"type": "string"},
+        "status": {"enum": ["pass", "fail", "skip"]},
+        "message": {"description": "First line of the test error, when it failed.", "type": "string"},
+        "problems": {"description": "What the check found; empty when it passed.", "type": "array", "items": {"type": "string"}},
+        "ignored": {
+          "description": "Items the ignore list of the configuration accepted, with its reason.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "match", "reason"],
+            "properties": {
+              "item": {"type": "string"},
+              "match": {"type": "string"},
+              "reason": {"type": "string"}
+            }
+          }
+        },
+        "notes": {"description": "Observations that do not fail the check, such as a cropped (not stretched) image.", "type": "array", "items": {"type": "string"}},
+        "evidence": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "path"],
+            "properties": {
+              "kind": {"enum": ["screenshot", "diff", "trace", "video", "json"]},
+              "path": {"type": "string", "minLength": 1}
+            }
+          }
+        }
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"const": "fail"}}}, "then": {"properties": {"problems": {"minItems": 1}}}}
+      ]
+    }
+  }
+}
