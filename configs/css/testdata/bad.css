@@ -1,0 +1,19 @@
+/* Every declaration here breaks a rule of stylelint.config.mjs. */
+#header .nav > ul li a {
+  margin-top: 13px !important;
+  color: #3a3f47;
+  z-index: 9999;
+}
+
+.card {
+  float: left;
+  margin-left: -37px;
+  font-size: 12pt;
+  transform: translateY(-3px);
+  line-height: 1.33333;
+}
+
+.title {
+  color: red;
+  padding-left: 16px;
+}
