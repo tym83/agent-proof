@@ -122,11 +122,8 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 	if err != nil {
 		return nil, err
 	}
-	if pr != nil {
-		in.CIRequired = true
-		if in.CIProblems, err = verifyCI(ctx, opts, r.headCommit, in.Report); err != nil {
-			return nil, err
-		}
+	if err := loadCI(ctx, opts, pr, r.headCommit, in); err != nil {
+		return nil, err
 	}
 	if err := loadRuns(opts, in); err != nil {
 		return nil, err
@@ -220,6 +217,18 @@ func applyReviews(ctx context.Context, opts Options, pr *approval.PullRequest, r
 	return notes, nil
 }
 
+// loadCI marks a pull request run as one that requires the CI fields of a
+// DONE report and checks the job the report names.
+func loadCI(ctx context.Context, opts Options, pr *approval.PullRequest, head string, in *check.Input) error {
+	if pr == nil {
+		return nil
+	}
+	in.CIRequired = true
+	var err error
+	in.CIProblems, err = verifyCI(ctx, opts, head, in.Report)
+	return err
+}
+
 // verifyCI checks the CI job that a DONE report names: its URL is a job of
 // this repository, of a run on the head commit, and the job succeeded. It
 // returns the problems for AP-REPORT-001, and an error only when the GitHub
@@ -228,17 +237,7 @@ func verifyCI(ctx context.Context, opts Options, head string, r *report.Report) 
 	if r == nil || r.Status != report.Done || r.CI == nil {
 		return nil, nil
 	}
-	ref, err := approval.ParseJobURL(r.CI.Run)
-	if err != nil {
-		return []string{"ci.run: " + err.Error()}, nil
-	}
-	var problems []string
-	if opts.WebHost != "" && !strings.EqualFold(ref.Host, opts.WebHost) {
-		problems = append(problems, fmt.Sprintf("ci.run is on %s, not on %s", ref.Host, opts.WebHost))
-	}
-	if !strings.EqualFold(ref.Repo, opts.Repo) {
-		problems = append(problems, fmt.Sprintf("ci.run names a job of %s, not of %s", ref.Repo, opts.Repo))
-	}
+	ref, problems := jobRef(opts, r.CI.Run)
 	if len(problems) > 0 {
 		return problems, nil
 	}
@@ -259,6 +258,23 @@ func verifyCI(ctx context.Context, opts Options, head string, r *report.Report) 
 		problems = append(problems, fmt.Sprintf("job %d is %s with conclusion %q, not a finished success", ref.JobID, job.Status, job.Conclusion))
 	}
 	return problems, nil
+}
+
+// jobRef parses ci.run and checks that it names a job of this repository on
+// the expected host.
+func jobRef(opts Options, run string) (approval.JobRef, []string) {
+	ref, err := approval.ParseJobURL(run)
+	if err != nil {
+		return ref, []string{"ci.run: " + err.Error()}
+	}
+	var problems []string
+	if opts.WebHost != "" && !strings.EqualFold(ref.Host, opts.WebHost) {
+		problems = append(problems, fmt.Sprintf("ci.run is on %s, not on %s", ref.Host, opts.WebHost))
+	}
+	if !strings.EqualFold(ref.Repo, opts.Repo) {
+		problems = append(problems, fmt.Sprintf("ci.run names a job of %s, not of %s", ref.Repo, opts.Repo))
+	}
+	return ref, problems
 }
 
 var fixTitle = regexp.MustCompile(`^fix(\([^)]*\))?!?:`)

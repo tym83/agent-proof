@@ -64,7 +64,7 @@ func TestDoneNeedsCIInPullRequest(t *testing.T) {
 		},
 		{
 			name: "a job that does not exist",
-			fx: fixture{headFiles: head, github: &fakeGitHub{rules: fullRuleset, jobs: map[int64]func(string) approval.Job{}}, report: validReport},
+			fx:   fixture{headFiles: head, github: &fakeGitHub{rules: fullRuleset, jobs: map[int64]func(string) approval.Job{}}, report: validReport},
 			want: "job 11, which does not exist in o/r",
 		},
 		{

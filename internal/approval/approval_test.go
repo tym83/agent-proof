@@ -111,8 +111,10 @@ func TestParseJobURL(t *testing.T) {
 	if d := cmp.Diff(approval.JobRef{Host: "github.com", Repo: "o/r", RunID: 123, JobID: 456}, ref); err != nil || d != "" {
 		t.Errorf("job URL (-want +got):\n%s%v", d, err)
 	}
-	for _, bad := range []string{"none", "local", "http://github.com/o/r/actions/runs/1/job/2", "https://github.com/o/r/actions/runs/1",
-		"https://github.com/o/r/pull/3", "https://github.com/o/r/actions/runs/x/job/2"} {
+	for _, bad := range []string{
+		"none", "local", "http://github.com/o/r/actions/runs/1/job/2", "https://github.com/o/r/actions/runs/1",
+		"https://github.com/o/r/pull/3", "https://github.com/o/r/actions/runs/x/job/2",
+	} {
 		if _, err := approval.ParseJobURL(bad); err == nil {
 			t.Errorf("ParseJobURL(%q) accepted a URL that names no job", bad)
 		}

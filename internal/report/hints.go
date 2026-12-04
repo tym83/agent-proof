@@ -10,16 +10,22 @@ import (
 
 // synonyms maps field names agents write instead of the schema's, compared
 // after normalize, to the schema name.
+const (
+	fieldCommand  = "command"
+	fieldExitCode = "exitCode"
+	fieldRun      = "run"
+)
+
 var synonyms = map[string]string{
-	"cmd":        "command",
-	"run":        "command",
-	"exit":       "exitCode",
-	"code":       "exitCode",
-	"rc":         "exitCode",
-	"status":     "exitCode",
-	"returncode": "exitCode",
-	"url":        "run",
-	"link":       "run",
+	"cmd":        fieldCommand,
+	fieldRun:     fieldCommand,
+	"exit":       fieldExitCode,
+	"code":       fieldExitCode,
+	"rc":         fieldExitCode,
+	"status":     fieldExitCode,
+	"returncode": fieldExitCode,
+	"url":        fieldRun,
+	"link":       fieldRun,
 	"result":     "conclusion",
 	"outcome":    "conclusion",
 	"pass":       "passed",
@@ -80,12 +86,12 @@ func walkHints(path string, v any, t reflect.Type) []string {
 func structHints(path string, m map[string]any, t reflect.Type) []string {
 	fields := map[string]reflect.Type{}
 	var names []string
-	for i := range t.NumField() {
-		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")
+	for f := range t.Fields() {
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
 		if name == "" || name == "-" {
 			continue
 		}
-		fields[name] = t.Field(i).Type
+		fields[name] = f.Type
 		names = append(names, name)
 	}
 	keys := make([]string, 0, len(m))

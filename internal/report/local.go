@@ -55,7 +55,7 @@ func (l Local) legacyReportPath() string { return filepath.Join(l.Dir, "report.m
 // ReadReport returns the local report text; ok is false when there is none.
 func (l Local) ReadReport() (string, bool, error) {
 	for _, p := range []string{l.ReportPath(), l.legacyReportPath()} {
-		data, err := os.ReadFile(p) //nolint:gosec // G304: the path is built from the repository root
+		data, err := os.ReadFile(p)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -81,7 +81,7 @@ func (l Local) WriteReport(text string) error {
 // Exclude appends to the exclude file at path the lines of ExcludePatterns
 // it does not have yet.
 func Exclude(path string) error {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: git names the exclude file
+	data, err := os.ReadFile(path)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("read %s: %w", path, err)
 	}
@@ -103,7 +103,7 @@ func Exclude(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return fmt.Errorf("write %s: %w", path, err)
 	}
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil { //nolint:gosec // G703: git names the exclude file of this repository
 		return fmt.Errorf("write %s: %w", path, err)
 	}
 	return nil
