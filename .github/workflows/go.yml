@@ -58,7 +58,7 @@ on:
         description: agent-proof release whose Go lint config is used when the repository has none.
         type: string
         required: false
-        default: "0.1.1"
+        default: "0.2.0"
       lint-new-only:
         description: >-
           Report only issues on lines the pull request changes

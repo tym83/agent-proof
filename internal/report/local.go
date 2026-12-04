@@ -48,7 +48,7 @@ func NewLocal(gitDir, root string) Local {
 // ReportPath is the local acceptance report.
 func (l Local) ReportPath() string { return filepath.Join(l.Root, filepath.FromSlash(ReportFile)) }
 
-// legacyReportPath is where versions up to 0.1.1 kept the report. It is
+// legacyReportPath is where versions before 0.2.0 kept the report. It is
 // read when the new file is missing; drop it one release after 0.2.0.
 func (l Local) legacyReportPath() string { return filepath.Join(l.Dir, "report.md") }
 
