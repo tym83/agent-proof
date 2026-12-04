@@ -25,6 +25,9 @@ type event struct {
 	Test       string `json:"Test"`
 	Output     string `json:"Output"`
 	ImportPath string `json:"ImportPath"`
+	// FailedBuild is set on a package's fail event when the package or one
+	// of its dependencies did not compile.
+	FailedBuild string `json:"FailedBuild"`
 }
 
 // TestRun is the result of one `go test -json` run.
@@ -88,13 +91,18 @@ func ReadTestRun(r io.Reader) (*TestRun, error) {
 func (r *TestRun) add(ev event) {
 	switch ev.Action {
 	case "build-fail":
-		r.buildFailed[ev.ImportPath] = true
+		// The import path of a test build reads "pkg [pkg.test]".
+		pkg, _, _ := strings.Cut(ev.ImportPath, " [")
+		r.buildFailed[pkg] = true
 		return
 	case "build-output":
 		return
 	}
 	if ev.Package == "" {
 		return
+	}
+	if ev.FailedBuild != "" {
+		r.buildFailed[ev.Package] = true
 	}
 	if _, ok := r.packages[ev.Package]; !ok {
 		r.packages[ev.Package] = ""
