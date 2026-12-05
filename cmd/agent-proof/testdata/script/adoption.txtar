@@ -1,0 +1,60 @@
+# The pull request that adopts agent-proof has no policy at its base, so the
+# built-in strict default would judge the change that chooses a mode. The
+# verdict takes the mode from the head's policy instead: an advisory adoption
+# passes with warnings, a strict one still fails.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+# Advisory adoption: findings are warnings and the exit code is 0.
+exec git checkout -q -b adopt-advisory
+cp advisory.yaml .agent-proof.yaml
+exec git add -A
+exec git commit -q -m adopt
+exec agent-proof verdict --base main --head HEAD --no-report -o github
+stderr 'the base commit has no .agent-proof.yaml, so this change adopts agent-proof and is judged in the enforcement mode its own policy sets \(advisory\)'
+stdout '^::warning file=.agent-proof.yaml.*title=AP-GATE-001'
+! stdout '^::error'
+! stdout 'enforcement changed'
+stdout '^advisory mode: findings do not block\.$'
+
+# The scanners read the mode the same way.
+exec agent-proof findings --tool golangci-lint --input lint.json --base main --head HEAD -o text
+stderr 'adopts agent-proof'
+
+# Strict adoption: the same findings fail.
+exec git checkout -q main
+exec git checkout -q -b adopt-strict
+cp strict.yaml .agent-proof.yaml
+exec git add -A
+exec git commit -q -m adopt
+! exec agent-proof verdict --base main --head HEAD --no-report -o github
+stdout '^::error file=.agent-proof.yaml.*title=AP-GATE-001'
+
+# Once a policy exists at the base, the head cannot change the mode.
+exec git checkout -q -b loosen
+cp advisory.yaml .agent-proof.yaml
+exec git commit -q -am loosen
+! exec agent-proof verdict --base adopt-strict --head HEAD --no-report -o github
+stdout '^::error file=.agent-proof.yaml.*title=AP-GATE-002'
+stdout 'enforcement changed from strict to advisory'
+
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- main.go --
+package main
+
+func main() {}
+-- lint.json --
+{"Issues":[]}
+-- advisory.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+approvers: [1]
+-- strict.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+approvers: [1]

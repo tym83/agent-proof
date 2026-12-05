@@ -153,6 +153,9 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 		o.Notes = append(o.Notes, notes...)
 	}
 	o.Notes = append(o.Notes, revisionNotes(in, r.policy, opts.Now)...)
+	if r.adoption {
+		o.Notes = append(o.Notes, AdoptionNote(r.policy.Enforcement()))
+	}
 
 	o.Report = in.Report
 	o.Enforcement = r.policy.Enforcement()
@@ -168,6 +171,29 @@ func Run(ctx context.Context, opts Options) (*Outcome, error) {
 		o.Evidence.Coverage = cov
 	}
 	return o, nil
+}
+
+// adopt handles the pull request that adopts agent-proof: its base has no
+// policy file, so the built-in strict default would judge the very change
+// that chooses a mode. When the head adds a valid policy, the base policy
+// takes the head's enforcement mode, and only that field: a repository
+// without a policy enforces nothing yet, so the head cannot weaken anything
+// by choosing advisory mode. It reports whether it applied.
+func adopt(base *policy.Policy, read policy.Reader, headRev string) bool {
+	if !base.Source.Builtin {
+		return false
+	}
+	head, err := policy.Load(read, headRev)
+	if err != nil || head.Source.Builtin {
+		return false
+	}
+	base.Config.Enforcement = head.Enforcement()
+	return true
+}
+
+// AdoptionNote explains the enforcement mode of an adoption pull request.
+func AdoptionNote(mode string) string {
+	return "the base commit has no " + policy.File + ", so this change adopts agent-proof and is judged in the enforcement mode its own policy sets (" + mode + ")"
 }
 
 // validate rejects combinations of options that cannot be judged.
@@ -305,6 +331,9 @@ type resolved struct {
 	baseTree, headTree                   *diff.Tree
 	changes                              []diff.Change
 	policy                               *policy.Policy
+	// adoption is set when the base has no policy file and the head adds
+	// one: the enforcement mode then comes from the head.
+	adoption bool
 }
 
 func (r *resolved) headName() string {
@@ -358,6 +387,7 @@ func resolve(ctx context.Context, repo *diff.Repo, opts Options) (*resolved, err
 		r.close()
 		return nil, err
 	}
+	r.adoption = adopt(r.policy, r.headTree.Read, r.headName())
 	if r.changes, err = repo.Changes(ctx, r.baseCommit, r.headName()); err != nil {
 		r.close()
 		return nil, err
