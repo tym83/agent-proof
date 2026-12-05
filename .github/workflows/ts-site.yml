@@ -35,7 +35,7 @@ on:
         description: agent-proof release whose site kit (runners/web) is used.
         type: string
         required: false
-        default: "0.3.0"
+        default: "0.4.0"
       kit-path:
         description: >-
           Directory in the repository that already holds the site kit (used by
@@ -66,6 +66,13 @@ on:
         type: number
         required: false
         default: 180
+      enforcement:
+        description: >-
+          strict or advisory. Empty reads the mode from .agent-proof.yaml as
+          the verdict does. In advisory mode failing site checks are warnings.
+        type: string
+        required: false
+        default: ""
       artifact-name:
         description: Name of the uploaded report artifact.
         type: string
@@ -80,6 +87,56 @@ defaults:
     shell: bash
 
 jobs:
+  mode:
+    name: mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      advisory: ${{ steps.mode.outputs.advisory }}
+    steps:
+      - name: Read the enforcement mode
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ENFORCEMENT: ${{ inputs.enforcement }}
+        run: |
+          set -euo pipefail
+          # read_mode <rev>: prints the mode of the policy at rev; exit 1 when
+          # the revision has no policy, 3 when the API cannot be read.
+          read_mode() {
+            local err="$RUNNER_TEMP/mode.err" body
+            if body=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.agent-proof.yaml?ref=$1" 2> "$err"); then
+              m=$(printf '%s\n' "$body" | sed -nE "s/^enforcement:[[:space:]]*[\"']?([a-z]+).*/\1/p" | head -n1)
+              echo "${m:-strict}"
+              return 0
+            fi
+            grep -q 'HTTP 404' "$err" && return 1
+            cat "$err" >&2
+            return 3
+          }
+          rc=0
+          case "$ENFORCEMENT" in
+            strict|advisory) mode=$ENFORCEMENT; from="the enforcement input" ;;
+            "")
+              from="the base commit's policy"
+              if [ -n "$BASE_SHA" ]; then mode=$(read_mode "$BASE_SHA") || rc=$?; else rc=1; fi
+              if [ "$rc" -eq 1 ]; then
+                from="the policy of the head, which adopts agent-proof"
+                rc=0; mode=$(read_mode "$HEAD_SHA") || rc=$?
+              fi
+              if [ "$rc" -eq 1 ]; then rc=0; mode=strict; from="the built-in default; no policy"; fi
+              [ "$rc" -eq 0 ] || exit 3
+              ;;
+            *) echo "::error title=agent-proof::input 'enforcement' must be strict, advisory or empty, got '$ENFORCEMENT'"; exit 2 ;;
+          esac
+          echo "Enforcement: $mode, from $from."
+          if [ "$mode" = advisory ]; then echo "advisory=true" >> "$GITHUB_OUTPUT"; else echo "advisory=false" >> "$GITHUB_OUTPUT"; fi
+
   kit:
     name: site kit
     runs-on: ubuntu-latest
@@ -136,7 +193,7 @@ jobs:
 
   site:
     name: site check
-    needs: [kit]
+    needs: [kit, mode]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -199,6 +256,7 @@ jobs:
           CI: "1"
           CONFIG: ${{ inputs.config }}
           AGENT_PROOF_BASE_URL: ${{ inputs.base-url }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
         run: |
           set -uo pipefail
           if [ ! -f "$GITHUB_WORKSPACE/site/$CONFIG" ]; then
@@ -216,6 +274,10 @@ jobs:
           fi
           # Annotations and the job summary come from web-result.json.
           node src/summary.mjs "$result"
+          if [ "$rc" -eq 1 ] && [ "$ADVISORY" = true ]; then
+            echo "::warning title=agent-proof site::site checks failed (advisory mode: the job does not fail); see the summary"
+            exit 0
+          fi
           exit "$rc"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

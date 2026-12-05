@@ -1,10 +1,20 @@
 # Reusable workflow: security checks for any repository.
 #
-#   zizmor        GitHub Actions audit (blocking)
+#   mode          reads the enforcement mode, as in go.yml
+#   zizmor        GitHub Actions audit of the workflow and action files the
+#                 pull request changes (every file on other events)
 #   gitleaks      secrets in the commits of the pull request, or the whole
 #                 history on other events
 #   govulncheck   reachable known vulnerabilities, when go.mod exists
 #   osv-scanner   known vulnerabilities in lockfiles
+#
+# Ratchet: a vulnerability is new when the merge base does not have it, and
+# only new ones fail in strict mode; the rest is existing debt, counted in the
+# job summary and listed in the backlog issue (backlog.yml). zizmor and
+# gitleaks look only at what the pull request changes.
+#
+# Advisory mode: no job fails on findings; they are warnings and lead the job
+# summary.
 #
 # Tools are installed with `go install <module>@<version>`, so the Go
 # checksum database verifies them.
@@ -33,10 +43,31 @@ on:
         required: false
         default: ""
       version:
-        description: agent-proof release whose zizmor config is used when the repository has none.
+        description: agent-proof release whose CLI and zizmor config are used.
         type: string
         required: false
-        default: "0.3.0"
+        default: "0.4.0"
+      enforcement:
+        description: >-
+          strict or advisory. Empty reads the mode from .agent-proof.yaml as
+          the verdict does.
+        type: string
+        required: false
+        default: ""
+      scope:
+        description: >-
+          diff (default): only vulnerabilities the pull request introduces
+          count. all: every finding counts.
+        type: string
+        required: false
+        default: diff
+      cli-from-source:
+        description: >-
+          Build the agent-proof CLI from the checked-out repository instead of
+          downloading the release. Only agent-proof's own CI uses it.
+        type: boolean
+        required: false
+        default: false
       osv-scanner:
         description: Run osv-scanner on lockfiles.
         type: boolean
@@ -46,8 +77,59 @@ on:
 permissions: {}
 
 jobs:
+  mode:
+    name: mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      advisory: ${{ steps.mode.outputs.advisory }}
+    steps:
+      - name: Read the enforcement mode
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ENFORCEMENT: ${{ inputs.enforcement }}
+        run: |
+          set -euo pipefail
+          # read_mode <rev>: prints the mode of the policy at rev; exit 1 when
+          # the revision has no policy, 3 when the API cannot be read.
+          read_mode() {
+            local err="$RUNNER_TEMP/mode.err" body
+            if body=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.agent-proof.yaml?ref=$1" 2> "$err"); then
+              m=$(printf '%s\n' "$body" | sed -nE "s/^enforcement:[[:space:]]*[\"']?([a-z]+).*/\1/p" | head -n1)
+              echo "${m:-strict}"
+              return 0
+            fi
+            grep -q 'HTTP 404' "$err" && return 1
+            cat "$err" >&2
+            return 3
+          }
+          rc=0
+          case "$ENFORCEMENT" in
+            strict|advisory) mode=$ENFORCEMENT; from="the enforcement input" ;;
+            "")
+              from="the base commit's policy"
+              if [ -n "$BASE_SHA" ]; then mode=$(read_mode "$BASE_SHA") || rc=$?; else rc=1; fi
+              if [ "$rc" -eq 1 ]; then
+                from="the policy of the head, which adopts agent-proof"
+                rc=0; mode=$(read_mode "$HEAD_SHA") || rc=$?
+              fi
+              if [ "$rc" -eq 1 ]; then rc=0; mode=strict; from="the built-in default; no policy"; fi
+              [ "$rc" -eq 0 ] || exit 3
+              ;;
+            *) echo "::error title=agent-proof::input 'enforcement' must be strict, advisory or empty, got '$ENFORCEMENT'"; exit 2 ;;
+          esac
+          echo "Enforcement: $mode, from $from."
+          if [ "$mode" = advisory ]; then echo "advisory=true" >> "$GITHUB_OUTPUT"; else echo "advisory=false" >> "$GITHUB_OUTPUT"; fi
+
   zizmor:
     name: zizmor
+    needs: [mode]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -55,16 +137,32 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Choose the zizmor config
+      - name: Choose the zizmor config and inputs
         id: config
         env:
           GH_TOKEN: ${{ github.token }}
           ZIZMOR_CONFIG: ${{ inputs.zizmor-config }}
           VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SCOPE: ${{ inputs.scope }}
         run: |
           set -euo pipefail
+          # Pull requests audit the workflow and action files they change;
+          # findings in the others are not theirs.
+          if [ -n "$BASE_SHA" ] && [ "$SCOPE" = diff ]; then
+            files=$(git diff --name-only --diff-filter=AMR "$(git merge-base "$BASE_SHA" "$HEAD_SHA")" "$HEAD_SHA" -- \
+              '.github/workflows/*.yml' '.github/workflows/*.yaml' '**/action.yml' '**/action.yaml' '.github/dependabot.yml' | paste -sd' ' -)
+            echo "inputs=$files" >> "$GITHUB_OUTPUT"
+            echo "Changed workflow and action files: ${files:-none}"
+          else
+            echo "inputs=." >> "$GITHUB_OUTPUT"
+          fi
           if [ -n "$ZIZMOR_CONFIG" ]; then
             [ -f "$ZIZMOR_CONFIG" ] || { echo "::error title=agent-proof::zizmor-config '$ZIZMOR_CONFIG' does not exist"; exit 2; }
             echo "path=$ZIZMOR_CONFIG" >> "$GITHUB_OUTPUT"
@@ -73,8 +171,12 @@ jobs:
           for f in zizmor.yml .github/zizmor.yml; do
             if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; exit 0; fi
           done
+          if [ "$FROM_SOURCE" = "true" ]; then
+            echo "path=configs/actions/zizmor.yml" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error title=agent-proof::input 'version' must be a release version such as 0.1.0, got '$VERSION'"
+            echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
             exit 2
           fi
           dir="$RUNNER_TEMP/agent-proof-configs"
@@ -90,16 +192,27 @@ jobs:
           echo "path=$dir/configs/actions/zizmor.yml" >> "$GITHUB_OUTPUT"
 
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
+        id: zizmor
+        if: ${{ steps.config.outputs.inputs != '' }}
+        continue-on-error: ${{ needs.mode.outputs.advisory == 'true' }}
         with:
           version: ${{ inputs.zizmor-version }}
-          inputs: .
+          inputs: ${{ steps.config.outputs.inputs }}
           config: ${{ steps.config.outputs.path }}
           persona: regular
           advanced-security: false
+          annotations: true
           online-audits: false
+
+      - name: Report in advisory mode
+        if: ${{ steps.zizmor.outcome == 'failure' }}
+        run: |
+          echo "::warning title=agent-proof zizmor::zizmor found problems in the workflow files this change touches (advisory mode: the job does not fail); see the annotations"
+          { echo "### zizmor: findings in the changed workflow files"; echo; echo "Advisory mode: they do not fail the job, but the change introduced them, so fix them in this pull request. The annotations and the log of the zizmor step list them."; } >> "$GITHUB_STEP_SUMMARY"
 
   gitleaks:
     name: gitleaks
+    needs: [mode]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -120,8 +233,9 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
           go install github.com/zricethezav/gitleaks/v8@v8.30.1
           gitleaks="$(go env GOPATH)/bin/gitleaks"
           if [ -n "$BASE_SHA" ]; then
@@ -131,16 +245,26 @@ jobs:
           else
             "$gitleaks" git --redact --no-banner .
           fi
+          rc=$?
+          if [ "$rc" -eq 1 ] && [ "$ADVISORY" = true ]; then
+            echo "::warning title=agent-proof gitleaks::gitleaks found secrets in the commits of this change (advisory mode: the job does not fail); remove them and rotate the secrets"
+            { echo "### gitleaks: secrets in this change"; echo; echo "Advisory mode: the job does not fail, but remove the secrets from the history and rotate them. The log lists them, redacted."; } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          exit "$rc"
 
   govulncheck:
     name: govulncheck
+    needs: [mode]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Find go.mod
@@ -153,11 +277,73 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run govulncheck
+      - name: Get the agent-proof CLI
         if: ${{ steps.gomod.outputs.present == 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
         run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-proof"
+          mkdir -p "$dir"
+          if [ "$FROM_SOURCE" = "true" ]; then
+            GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof
+          else
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              exit 2
+            fi
+            asset="agent-proof_${VERSION}_linux_amd64"
+            gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+            gh attestation verify "$dir/$asset" \
+              --repo tym83/agent-proof \
+              --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+              --source-ref "refs/tags/v$VERSION" \
+              --deny-self-hosted-runners
+            install -m 0755 "$dir/$asset" "$dir/agent-proof"
+          fi
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Run govulncheck on the head and, for new findings, on the base
+        if: ${{ steps.gomod.outputs.present == 'true' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -uo pipefail
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          govulncheck="$(go env GOPATH)/bin/govulncheck"
+          if ! "$govulncheck" -format json ./... > "$RUNNER_TEMP/vuln.json"; then
+            echo "::error title=agent-proof::govulncheck could not run; see the log"
+            exit 3
+          fi
+          called=$(jq -s '[.[] | select(.finding != null and .finding.trace[0].function != null)] | length' "$RUNNER_TEMP/vuln.json")
+          if [ "$called" -eq 0 ] || [ -z "$BASE_SHA" ]; then
+            exit 0
+          fi
+          tree="$RUNNER_TEMP/agent-proof-vuln-base"
+          git worktree add --detach "$tree" "$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          if ! (cd "$tree" && "$govulncheck" -format json ./...) > "$RUNNER_TEMP/vuln-base.json"; then
+            echo "::warning title=agent-proof::govulncheck could not run on the base; its findings count as existing code"
+            rm -f "$RUNNER_TEMP/vuln-base.json"
+          fi
+
+      - name: Report new vulnerabilities and debt
+        if: ${{ steps.gomod.outputs.present == 'true' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          mode=strict
+          [ "$ADVISORY" = true ] && mode=advisory
+          args=(--tool govulncheck --input "$RUNNER_TEMP/vuln.json" --head "$HEAD_SHA" --scope "$SCOPE" --mode "$mode" -o github)
+          [ -n "$BASE_SHA" ] && args+=(--base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")")
+          [ -f "$RUNNER_TEMP/vuln-base.json" ] && args+=(--base-input "$RUNNER_TEMP/vuln-base.json")
+          agent-proof findings "${args[@]}"
 
       - name: No Go module
         if: ${{ steps.gomod.outputs.present != 'true' }}
@@ -165,14 +351,17 @@ jobs:
 
   osv-scanner:
     name: osv-scanner
+    needs: [mode]
     if: ${{ inputs.osv-scanner }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -180,15 +369,74 @@ jobs:
           go-version: ${{ inputs.go-version }}
           cache: false
 
-      - name: Scan lockfiles
+      - name: Get the agent-proof CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-proof"
+          mkdir -p "$dir"
+          if [ "$FROM_SOURCE" = "true" ]; then
+            GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof
+          else
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              exit 2
+            fi
+            asset="agent-proof_${VERSION}_linux_amd64"
+            gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+            gh attestation verify "$dir/$asset" \
+              --repo tym83/agent-proof \
+              --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+              --source-ref "refs/tags/v$VERSION" \
+              --deny-self-hosted-runners
+            install -m 0755 "$dir/$asset" "$dir/agent-proof"
+          fi
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Scan lockfiles on the head and, for new findings, on the base
+        id: scan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -uo pipefail
           go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
-          "$(go env GOPATH)/bin/osv-scanner" scan source --recursive .
+          osv="$(go env GOPATH)/bin/osv-scanner"
+          # scan <dir> <out>: 0 clean, 1 vulnerabilities, 128 no lockfiles.
+          scan() { (cd "$1" && "$osv" scan source --format json --recursive .) > "$2"; }
+          scan . "$RUNNER_TEMP/osv.json"
           rc=$?
-          # 128: no lockfiles or manifests were found, which is not a finding.
-          if [ "$rc" -eq 128 ]; then
-            echo "No lockfiles found; nothing to scan."
-            exit 0
-          fi
-          exit "$rc"
+          case "$rc" in
+            0) echo "found=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            128) echo "No lockfiles found; nothing to scan."; echo "found=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+            1) echo "found=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error title=agent-proof::osv-scanner could not run (exit $rc)"; exit 3 ;;
+          esac
+          [ -z "$BASE_SHA" ] && exit 0
+          tree="$RUNNER_TEMP/agent-proof-osv-base"
+          git worktree add --detach "$tree" "$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          scan "$tree" "$RUNNER_TEMP/osv-base.json"
+          case "$?" in
+            0|1) ;;
+            128) echo '{"results":[]}' > "$RUNNER_TEMP/osv-base.json" ;;
+            *) echo "::warning title=agent-proof::osv-scanner could not run on the base; its findings count as existing code"; rm -f "$RUNNER_TEMP/osv-base.json" ;;
+          esac
+
+      - name: Report new vulnerabilities and debt
+        if: ${{ steps.scan.outputs.found == 'true' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          mode=strict
+          [ "$ADVISORY" = true ] && mode=advisory
+          args=(--tool osv-scanner --input "$RUNNER_TEMP/osv.json" --head "$HEAD_SHA" --scope "$SCOPE" --mode "$mode" -o github)
+          [ -n "$BASE_SHA" ] && args+=(--base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")")
+          [ -f "$RUNNER_TEMP/osv-base.json" ] && args+=(--base-input "$RUNNER_TEMP/osv-base.json")
+          agent-proof findings "${args[@]}"

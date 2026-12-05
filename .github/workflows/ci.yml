@@ -125,6 +125,7 @@ jobs:
     uses: ./.github/workflows/go.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
       lint-config: .golangci.yml
+      cli-from-source: true
 
   security:
     name: security
@@ -133,6 +134,7 @@ jobs:
     uses: ./.github/workflows/security.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
       zizmor-config: configs/actions/zizmor.yml
+      cli-from-source: true
 
   prose:
     name: prose
@@ -142,6 +144,7 @@ jobs:
     uses: ./.github/workflows/prose.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
     with:
       styles-path: styles
+      cli-from-source: true
       # The style's test fixtures and the textbook quote bad prose on purpose;
       # the research quotes sources verbatim.
       paths: >-

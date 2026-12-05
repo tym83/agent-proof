@@ -1,0 +1,204 @@
+# Reusable workflow: keeps the issue "agent-proof backlog" up to date with the
+# findings in existing code.
+#
+# Pull requests are judged only on what they change (the ratchet in go.yml
+# and security.yml), so findings in code nobody touches would never be
+# fixed. This workflow runs the same tools over the whole default branch and
+# writes every finding into one issue per repository, grouped by tool and
+# rule, with counts, the change since the previous run and the trend. The
+# issue is the work queue for agents, and `agent-proof graduate` reads its
+# total to decide when an advisory repository can switch to enforce mode.
+#
+# Caller (agent-proof init writes it as .github/workflows/agent-proof-backlog.yml):
+#
+#   on:
+#     schedule:
+#       - cron: "23 5 * * 1"
+#     push:
+#       branches: [main, master]
+#     workflow_dispatch:
+#   permissions: {}
+#   concurrency:
+#     group: agent-proof-backlog
+#     cancel-in-progress: true
+#   jobs:
+#     backlog:
+#       permissions: {contents: read, issues: write}
+#       uses: tym83/agent-proof/.github/workflows/backlog.yml@<sha> # v0.4.0
+#
+# The job never fails on findings; it fails only when a tool or the GitHub
+# API cannot be used.
+name: agent-proof backlog
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: agent-proof release whose CLI and Go lint config are used.
+        type: string
+        required: false
+        default: "0.4.0"
+      lint-config:
+        description: >-
+          Path to a golangci-lint config in the repository. Empty: the
+          repository's .golangci.* if present, else the agent-proof config.
+        type: string
+        required: false
+        default: ""
+      golangci-lint-version:
+        description: golangci-lint version.
+        type: string
+        required: false
+        default: v2.15.0
+      osv-scanner:
+        description: Scan lockfiles with osv-scanner.
+        type: boolean
+        required: false
+        default: true
+      cli-from-source:
+        description: >-
+          Build the agent-proof CLI from the checked-out repository instead of
+          downloading the release. Only agent-proof's own CI uses it.
+        type: boolean
+        required: false
+        default: false
+
+permissions: {}
+
+jobs:
+  backlog:
+    name: backlog
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write # create and edit the backlog issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Find go.mod
+        id: gomod
+        run: |
+          if [ -f go.mod ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ steps.gomod.outputs.present == 'true' }}
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ steps.gomod.outputs.present != 'true' }}
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Get the agent-proof CLI and configs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-proof"
+          mkdir -p "$dir"
+          if [ "$FROM_SOURCE" = "true" ]; then
+            GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof
+            cp -R configs "$dir/configs"
+          else
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              exit 2
+            fi
+            for asset in "agent-proof_${VERSION}_linux_amd64" "agent-proof-configs_${VERSION}.tar.gz"; do
+              gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+              gh attestation verify "$dir/$asset" \
+                --repo tym83/agent-proof \
+                --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+                --source-ref "refs/tags/v$VERSION" \
+                --deny-self-hosted-runners
+            done
+            install -m 0755 "$dir/agent-proof_${VERSION}_linux_amd64" "$dir/agent-proof"
+            tar -xzf "$dir/agent-proof-configs_${VERSION}.tar.gz" -C "$dir"
+          fi
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        if: ${{ steps.gomod.outputs.present == 'true' }}
+        with:
+          version: ${{ inputs.golangci-lint-version }}
+          install-only: true
+
+      - name: Run the tools over the whole repository
+        env:
+          GO_PRESENT: ${{ steps.gomod.outputs.present }}
+          LINT_CONFIG: ${{ inputs.lint-config }}
+          OSV: ${{ inputs.osv-scanner }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/backlog"
+          mkdir -p "$out"
+          inputs=()
+          if [ "$GO_PRESENT" = true ]; then
+            config="$LINT_CONFIG"
+            if [ -z "$config" ]; then
+              config="$RUNNER_TEMP/agent-proof/configs/go/.golangci.yml"
+              for f in .golangci.yml .golangci.yaml .golangci.toml .golangci.json; do
+                if [ -f "$f" ]; then config=$f; break; fi
+              done
+            fi
+            if golangci-lint run --config="$config" --output.json.path="$out/lint.json" --output.text.path=/dev/null \
+                 --issues-exit-code=0 --max-issues-per-linter=0 --max-same-issues=0 ./...; then
+              inputs+=(--input "golangci-lint=$out/lint.json")
+            else
+              echo "::error title=agent-proof::golangci-lint could not run"; exit 3
+            fi
+            go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+            if "$(go env GOPATH)/bin/govulncheck" -format json ./... > "$out/vuln.json"; then
+              inputs+=(--input "govulncheck=$out/vuln.json")
+            else
+              echo "::error title=agent-proof::govulncheck could not run"; exit 3
+            fi
+          fi
+          if [ "$OSV" = true ]; then
+            go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+            "$(go env GOPATH)/bin/osv-scanner" scan source --format json --recursive . > "$out/osv.json"
+            case "$?" in
+              0|1) inputs+=(--input "osv-scanner=$out/osv.json") ;;
+              128) echo "No lockfiles for osv-scanner." ;;
+              *) echo "::error title=agent-proof::osv-scanner could not run"; exit 3 ;;
+            esac
+          fi
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" dir --no-banner --redact --report-format json --report-path "$out/gitleaks.json" .
+          case "$?" in
+            0|1) inputs+=(--input "gitleaks=$out/gitleaks.json") ;;
+            *) echo "::error title=agent-proof::gitleaks could not run"; exit 3 ;;
+          esac
+          printf '%s\n' "${inputs[@]}" > "$out/inputs.txt"
+
+      - name: Update the backlog issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/backlog"
+          mapfile -t inputs < "$out/inputs.txt"
+          title="agent-proof backlog"
+          number=$(gh issue list --repo "$REPO" --state open --search "\"$title\" in:title" --json number,title \
+            --jq "map(select(.title == \"$title\")) | .[0].number // empty")
+          : > "$out/previous.md"
+          if [ -n "$number" ]; then
+            gh issue view "$number" --repo "$REPO" --json body --jq .body > "$out/previous.md"
+          fi
+          agent-proof backlog "${inputs[@]}" --previous "$out/previous.md" > "$out/body.md"
+          if [ -n "$number" ]; then
+            gh issue edit "$number" --repo "$REPO" --body-file "$out/body.md" > /dev/null
+            echo "Updated $(gh issue view "$number" --repo "$REPO" --json url --jq .url)"
+          else
+            url=$(gh issue create --repo "$REPO" --title "$title" --body-file "$out/body.md")
+            echo "Created $url"
+          fi
+          { echo "### agent-proof backlog"; echo; sed -n '2,4p' "$out/body.md"; } >> "$GITHUB_STEP_SUMMARY"

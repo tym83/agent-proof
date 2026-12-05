@@ -1,0 +1,8 @@
+# Policy of the advisory fixture. The test workflow also passes
+# enforcement: advisory explicitly, because CI reads the policy of the
+# repository root.
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+languages: [go]
+approvers: [90071493]

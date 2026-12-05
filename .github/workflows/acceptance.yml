@@ -37,7 +37,7 @@ on:
           gate file, so changing it needs the owner's approval.
         type: string
         required: false
-        default: "0.3.0"
+        default: "0.4.0"
       go-tests:
         description: >-
           Name of the artifact uploaded by go.yml in the same run (head.json,
