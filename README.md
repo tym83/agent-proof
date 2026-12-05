@@ -66,7 +66,7 @@ Persona walkthroughs ([runners/persona](runners/persona/README.md)) find what su
 
 ## Status
 
-Version 0.2 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for 0.3.
+Version 0.3 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for later versions. Since 0.3 the verdict can run in advisory mode.
 
 ## License
 
