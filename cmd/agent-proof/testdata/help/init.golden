@@ -8,9 +8,15 @@ Existing policy and workflow files are kept unless --force is given. The
 branch ruleset that makes the gate binding is printed with the gh command
 that applies it; init never changes repository settings itself.
 
+--advisory writes enforcement: advisory into the policy: the verdict reports
+findings as warnings and exits 0, and no ruleset is expected, so none is
+printed. The plugin's local gate and Stop hook work the same in both modes.
+
 Flags:
   -C directory
         run in this directory of the repository (default ".")
+  --advisory
+        write enforcement: advisory: findings are reported but never fail the verdict
   --approver ID
         numeric GitHub user ID allowed to approve findings; repeat or separate with commas
   --codeowner @login

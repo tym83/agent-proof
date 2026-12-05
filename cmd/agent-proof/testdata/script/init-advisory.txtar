@@ -1,0 +1,119 @@
+# init --advisory writes enforcement: advisory and prints a note instead of
+# the ruleset. Repositories without Go get a policy that loads and a caller
+# workflow with the verdict job only; a verdict on the next commit runs.
+
+# html
+exec agent-proof init -C html --advisory --approver 12345 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Advisory mode: the verdict reports findings without failing, so no branch ruleset is needed.'
+! stdout 'gh api'
+! stdout 'rulesets'
+grep '^enforcement: advisory' html/.agent-proof.yaml
+grep 'uses: tym83/agent-proof/.github/workflows/acceptance.yml@0123456789abcdef0123456789abcdef01234567' html/.github/workflows/agent-proof.yml
+! grep 'go.yml' html/.github/workflows/agent-proof.yml
+exec git -C html init -q -b main
+exec git -C html add -A
+exec git -C html commit -q -m adopt
+exec agent-proof config -C html
+stdout 'enforcement +"advisory"'
+cp change.txt html/change.txt
+exec git -C html add -A
+exec git -C html commit -q -m change
+exec agent-proof verdict -C html --base HEAD~1 --head HEAD --no-report
+stdout 'No findings.'
+
+# python
+exec agent-proof init -C python --advisory --approver 12345 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Advisory mode: the verdict reports findings without failing, so no branch ruleset is needed.'
+! stdout 'gh api'
+! stdout 'rulesets'
+grep '^enforcement: advisory' python/.agent-proof.yaml
+grep 'uses: tym83/agent-proof/.github/workflows/acceptance.yml@0123456789abcdef0123456789abcdef01234567' python/.github/workflows/agent-proof.yml
+! grep 'go.yml' python/.github/workflows/agent-proof.yml
+exec git -C python init -q -b main
+exec git -C python add -A
+exec git -C python commit -q -m adopt
+exec agent-proof config -C python
+stdout 'enforcement +"advisory"'
+cp change.txt python/change.txt
+exec git -C python add -A
+exec git -C python commit -q -m change
+exec agent-proof verdict -C python --base HEAD~1 --head HEAD --no-report
+stdout 'No findings.'
+
+# shell
+exec agent-proof init -C shell --advisory --approver 12345 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Advisory mode: the verdict reports findings without failing, so no branch ruleset is needed.'
+! stdout 'gh api'
+! stdout 'rulesets'
+grep '^enforcement: advisory' shell/.agent-proof.yaml
+grep 'uses: tym83/agent-proof/.github/workflows/acceptance.yml@0123456789abcdef0123456789abcdef01234567' shell/.github/workflows/agent-proof.yml
+! grep 'go.yml' shell/.github/workflows/agent-proof.yml
+exec git -C shell init -q -b main
+exec git -C shell add -A
+exec git -C shell commit -q -m adopt
+exec agent-proof config -C shell
+stdout 'enforcement +"advisory"'
+cp change.txt shell/change.txt
+exec git -C shell add -A
+exec git -C shell commit -q -m change
+exec agent-proof verdict -C shell --base HEAD~1 --head HEAD --no-report
+stdout 'No findings.'
+
+# empty
+mkdir empty
+exec agent-proof init -C empty --advisory --approver 12345 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Advisory mode: the verdict reports findings without failing, so no branch ruleset is needed.'
+! stdout 'gh api'
+! stdout 'rulesets'
+grep '^enforcement: advisory' empty/.agent-proof.yaml
+grep 'uses: tym83/agent-proof/.github/workflows/acceptance.yml@0123456789abcdef0123456789abcdef01234567' empty/.github/workflows/agent-proof.yml
+! grep 'go.yml' empty/.github/workflows/agent-proof.yml
+exec git -C empty init -q -b main
+exec git -C empty add -A
+exec git -C empty commit -q -m adopt
+exec agent-proof config -C empty
+stdout 'enforcement +"advisory"'
+cp change.txt empty/change.txt
+exec git -C empty add -A
+exec git -C empty commit -q -m change
+exec agent-proof verdict -C empty --base HEAD~1 --head HEAD --no-report
+stdout 'No findings.'
+
+# Detected languages per fixture.
+exec agent-proof init -C python2 --advisory --approver 1 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Languages: python'
+grep '^languages: \[python\]' python2/.agent-proof.yaml
+exec agent-proof init -C shell2 --advisory --approver 1 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Languages: shell'
+exec agent-proof init -C html2 --advisory --approver 1 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'Languages: none detected'
+! grep 'languages:' html2/.agent-proof.yaml
+
+# Without --advisory the policy has no enforcement field, so it stays strict,
+# and the ruleset is printed.
+exec agent-proof init -C strict --approver 1 --codeowner @owner --ref 0123456789abcdef0123456789abcdef01234567
+stdout 'gh api -X POST repos/OWNER/REPO/rulesets'
+! stdout 'Advisory mode'
+! grep 'enforcement' strict/.agent-proof.yaml
+
+-- change.txt --
+a change
+-- html/index.html --
+<!doctype html><title>x</title>
+-- html2/index.html --
+<!doctype html><title>x</title>
+-- python/pyproject.toml --
+[project]
+name = "x"
+-- python/app.py --
+print("x")
+-- python2/requirements.txt --
+requests
+-- shell/run.sh --
+#!/bin/sh
+echo x
+-- shell2/hack/build.sh --
+#!/bin/sh
+echo x
+-- strict/go.mod --
+module example.com/m

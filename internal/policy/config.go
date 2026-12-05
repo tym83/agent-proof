@@ -19,6 +19,14 @@ const File = ".agent-proof.yaml"
 // APIVersion is the only supported config version.
 const APIVersion = "agent-proof.dev/v1alpha1"
 
+// Enforcement modes. Strict, the default, fails the verdict on blocking
+// findings. Advisory reports the same findings without failing the job and
+// does not expect a branch ruleset.
+const (
+	Strict   = "strict"
+	Advisory = "advisory"
+)
+
 // DefaultPRChangedLines is the size limit when the config sets none.
 const DefaultPRChangedLines = 400
 
@@ -70,6 +78,8 @@ type Config struct {
 	Exclude    []string  `json:"exclude,omitempty"`
 	Limits     Limits    `json:"limits,omitzero"`
 	Disable    []Disable `json:"disable,omitempty"`
+	// Enforcement is strict or advisory; empty means strict.
+	Enforcement string `json:"enforcement,omitempty"`
 }
 
 // Verify names the repository's own verification command.
@@ -214,6 +224,21 @@ func (p *Policy) Expired(now time.Time) []Disable {
 		}
 	}
 	return out
+}
+
+// Enforcement returns the effective enforcement mode, strict or advisory.
+func (p *Policy) Enforcement() string { return p.Config.EnforcementMode() }
+
+// Advisory reports whether findings are reported without failing the verdict.
+func (p *Policy) Advisory() bool { return p.Enforcement() == Advisory }
+
+// EnforcementMode returns the enforcement mode of the config, strict when the
+// field is not set.
+func (c Config) EnforcementMode() string {
+	if c.Enforcement == "" {
+		return Strict
+	}
+	return c.Enforcement
 }
 
 // HasLanguage reports whether the config lists a language.

@@ -9,6 +9,10 @@
   "properties": {
     "apiVersion": {"const": "agent-proof.dev/v1alpha1"},
     "kind": {"const": "Project"},
+    "enforcement": {
+      "description": "strict (default): blocking findings fail the verdict and the branch ruleset is checked (AP-REPO-001). advisory: the verdict reports every finding as a warning and exits 0, and AP-REPO-001 is not evaluated. The local gate and the Stop hook behave the same in both modes. Read from the base commit; a change in either direction is an AP-GATE-002 finding.",
+      "enum": ["strict", "advisory"]
+    },
     "languages": {
       "description": "Languages of the repository. agent-proof init and the reusable workflows use them to choose defaults; checks select files by extension whatever this list says.",
       "type": "array",

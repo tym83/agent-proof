@@ -32,11 +32,13 @@ The plugin gives the same feedback earlier, on the agent's own machine, so that 
 Install the CLI from a release and check its provenance:
 
 ```bash
-gh release download v0.2.0 --repo tym83/agent-proof --pattern 'agent-proof_0.2.0_darwin_arm64'
-gh attestation verify agent-proof_0.2.0_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.3.0 --repo tym83/agent-proof --pattern 'agent-proof_0.3.0_darwin_arm64'
+gh attestation verify agent-proof_0.3.0_darwin_arm64 --repo tym83/agent-proof
 ```
 
 In the repository you want to protect, run `agent-proof init`. It writes `.agent-proof.yaml`, a caller workflow and CODEOWNERS lines for the gate files, and prints the repository ruleset to apply. That ruleset makes `agent-proof / verdict` a required check, requires code-owner review for gate files and dismisses stale approvals. Until the ruleset exists, every verdict reports `AP-REPO-001`.
+
+For a repository where the agents' work should be measured but not held up, run `agent-proof init --advisory`. It writes `enforcement: advisory` into the policy and prints no ruleset. The verdict then evaluates every rule and shows the findings as warning annotations and in the job summary, which opens with "advisory mode: findings do not block". It exits 0 when it finds findings, so a pull request can merge on otherwise green CI, and it does not evaluate `AP-REPO-001`. The plugin works the same in both modes: the local gate and the Stop hook still stop a false DONE. Like every policy field, the mode is read from the base commit, and a pull request that changes it gets an `AP-GATE-002` finding.
 
 Then add the plugin to Claude Code:
 
@@ -58,13 +60,13 @@ Persona walkthroughs ([runners/persona](runners/persona/README.md)) find what su
 | Code | Meaning |
 |---|---|
 | 0 | no findings |
-| 1 | findings |
+| 1 | findings (the verdict under `enforcement: advisory` exits 0 instead) |
 | 2 | usage error |
 | 3 | infrastructure error (git, network, GitHub API) |
 
 ## Status
 
-Version 0.2 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for 0.3.
+Version 0.3 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for later versions. Since 0.3 the verdict can run in advisory mode.
 
 ## License
 

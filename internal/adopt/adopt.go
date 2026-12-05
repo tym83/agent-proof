@@ -27,6 +27,8 @@ type Options struct {
 	Version string
 	// Force overwrites existing policy and workflow files.
 	Force bool
+	// Advisory writes enforcement: advisory into the policy.
+	Advisory bool
 }
 
 // Result lists what init wrote and what the owner applies by hand.
@@ -63,8 +65,13 @@ func Init(opts Options) (Result, error) {
 		return Result{}, err
 	}
 	res := Result{Languages: langs}
+	// The strict default stays implicit in the written policy.
+	enforcement := ""
+	if opts.Advisory {
+		enforcement = "advisory"
+	}
 	files := map[string]string{
-		ConfigFile:   config(langs, opts.Approvers, verifyCommand(opts.Dir, langs)),
+		ConfigFile:   config(langs, opts.Approvers, verifyCommand(opts.Dir, langs), enforcement),
 		WorkflowFile: workflow(opts.Ref, opts.Version, langs),
 	}
 	for _, name := range []string{ConfigFile, WorkflowFile} {
@@ -139,11 +146,14 @@ func verifyCommand(dir string, langs []string) string {
 	return ""
 }
 
-func config(langs []string, approvers []int64, verify string) string {
+func config(langs []string, approvers []int64, verify, enforcement string) string {
 	var b strings.Builder
 	b.WriteString("# agent-proof policy. CI reads it from the base commit of each pull request,\n")
 	b.WriteString("# so a change to this file takes effect only after it is merged.\n")
 	b.WriteString("apiVersion: agent-proof.dev/v1alpha1\nkind: Project\n")
+	if enforcement != "" {
+		b.WriteString("enforcement: " + enforcement + " # findings are reported, never fail the verdict\n")
+	}
 	if len(langs) > 0 {
 		b.WriteString("languages: [" + strings.Join(langs, ", ") + "]\n")
 	}

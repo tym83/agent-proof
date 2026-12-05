@@ -1048,7 +1048,7 @@ rules:
     status: measured
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
-    explain: Policy is read from the base commit. A head that disables rules, widens excludes or raises limits needs owner approval.
+    explain: Policy is read from the base commit. A head that disables rules, widens excludes, raises limits or changes enforcement in either direction needs owner approval.
   - id: AP-GUARD-001
     title: Hooks and checks are not bypassed
     section: 8
@@ -1111,7 +1111,7 @@ rules:
     status: measured
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
-    explain: "Without a ruleset that requires agent-proof / verdict and code-owner review for gate files, a green verdict would protect nothing, so it is reported as a finding."
+    explain: "Without a ruleset that requires agent-proof / verdict and code-owner review for gate files, a green verdict would protect nothing, so it is reported as a finding. A repository whose base policy sets enforcement: advisory expects no ruleset; there the rule is listed as not evaluated."
   - id: A-05
     title: Only the owner clears a finding
     section: 8

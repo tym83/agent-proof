@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/tym83/agent-proof/internal/finding"
+	"github.com/tym83/agent-proof/internal/policy"
 	"github.com/tym83/agent-proof/internal/report"
 )
 
@@ -14,6 +16,12 @@ func Summary(ev Evidence, r *report.Report) string {
 	verdict := "passed"
 	if ev.Verdict != "pass" {
 		verdict = "failed"
+	}
+	if ev.Enforcement == policy.Advisory {
+		b.WriteString(finding.AdvisoryLine + "\n\n")
+		if ev.Verdict != "pass" {
+			verdict = "found blocking findings (advisory)"
+		}
 	}
 	fmt.Fprintf(&b, "## agent-proof verdict %s\n\n", verdict)
 	fmt.Fprintf(&b, "agent-proof %s judged %s against base %s with the %s policy.\n\n", ev.Tool.Version, short(ev.Head), short(ev.Base), policyName(ev))
