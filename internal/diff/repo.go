@@ -188,3 +188,23 @@ func (r *Repo) command(ctx context.Context, env []string, args ...string) *exec.
 	cmd.Env = append(cmd.Env, env...)
 	return cmd
 }
+
+// AddWorktree checks rev out into a new detached worktree under a temporary
+// directory, for running a tool on the base revision. The returned function
+// removes it.
+func (r *Repo) AddWorktree(ctx context.Context, rev string) (string, func(), error) {
+	parent, err := os.MkdirTemp("", "agent-proof-base-")
+	if err != nil {
+		return "", nil, fmt.Errorf("worktree for %s: %w", rev, err)
+	}
+	path := filepath.Join(parent, "tree")
+	if _, err := r.git(ctx, nil, "worktree", "add", "--detach", "--quiet", path, rev); err != nil {
+		_ = os.RemoveAll(parent)
+		return "", nil, fmt.Errorf("worktree for %s: %w", rev, err)
+	}
+	cleanup := func() {
+		_, _ = r.git(context.WithoutCancel(ctx), nil, "worktree", "remove", "--force", path)
+		_ = os.RemoveAll(parent)
+	}
+	return path, cleanup, nil
+}

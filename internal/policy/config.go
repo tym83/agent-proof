@@ -79,7 +79,23 @@ type Config struct {
 	Limits     Limits    `json:"limits,omitzero"`
 	Disable    []Disable `json:"disable,omitempty"`
 	// Enforcement is strict or advisory; empty means strict.
-	Enforcement string `json:"enforcement,omitempty"`
+	Enforcement string     `json:"enforcement,omitempty"`
+	Graduation  Graduation `json:"graduation,omitzero"`
+}
+
+// Graduation says when an advisory repository may switch to strict.
+type Graduation struct {
+	// MaxBacklog is the most findings in existing code that may remain;
+	// nil means 0.
+	MaxBacklog *int `json:"maxBacklog,omitempty"`
+}
+
+// MaxBacklog returns the graduation threshold, 0 when the config sets none.
+func (c Config) MaxBacklog() int {
+	if c.Graduation.MaxBacklog == nil {
+		return 0
+	}
+	return *c.Graduation.MaxBacklog
 }
 
 // Verify names the repository's own verification command.

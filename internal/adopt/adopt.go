@@ -43,6 +43,7 @@ type Result struct {
 const (
 	ConfigFile     = ".agent-proof.yaml"
 	WorkflowFile   = ".github/workflows/agent-proof.yml"
+	BacklogFile    = ".github/workflows/agent-proof-backlog.yml"
 	CodeownersFile = ".github/CODEOWNERS"
 )
 
@@ -73,8 +74,9 @@ func Init(opts Options) (Result, error) {
 	files := map[string]string{
 		ConfigFile:   config(langs, opts.Approvers, verifyCommand(opts.Dir, langs), enforcement),
 		WorkflowFile: workflow(opts.Ref, opts.Version, langs),
+		BacklogFile:  backlogWorkflow(opts.Ref, opts.Version),
 	}
-	for _, name := range []string{ConfigFile, WorkflowFile} {
+	for _, name := range []string{ConfigFile, WorkflowFile, BacklogFile} {
 		full := filepath.Join(opts.Dir, name)
 		if _, err := os.Stat(full); err == nil && !opts.Force {
 			res.Skipped = append(res.Skipped, name)
@@ -201,6 +203,29 @@ jobs:
 	return b.String()
 }
 
+func backlogWorkflow(ref, version string) string {
+	return fmt.Sprintf(`# agent-proof backlog: keeps the issue "agent-proof backlog" up to date with
+# the findings in existing code, weekly and on every push to the default
+# branch. Pull requests are judged only on the lines they change; this issue
+# is the queue of the remaining debt. This file is a gate file.
+name: agent-proof backlog
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: agent-proof-backlog
+  cancel-in-progress: true
+jobs:
+  backlog:
+    permissions: {contents: read, issues: write}
+    uses: tym83/agent-proof/.github/workflows/backlog.yml@%s # v%s
+`, ref, version)
+}
+
 // codeownersPatterns are the CODEOWNERS entries for the built-in gate files.
 var codeownersPatterns = []string{
 	"/.agent-proof.yaml", "/.agent-proof/", "/.github/", "/.claude/", "/AGENTS.md", "/CLAUDE.md",
@@ -236,6 +261,28 @@ func appendCodeowners(path, owner string) (bool, error) {
 		return false, fmt.Errorf("write %s: %w", path, err)
 	}
 	return true, nil
+}
+
+var advisoryLine = regexp.MustCompile(`(?m)^enforcement:[ \t]*["']?advisory["']?[^\n]*$`)
+
+// Graduate switches the policy in dir from advisory to strict and keeps the
+// rest of the file as it is. It returns false, and writes nothing, when the
+// policy does not set enforcement: advisory.
+func Graduate(dir, note string) (bool, error) {
+	path := filepath.Join(dir, ConfigFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false, fmt.Errorf("read %s: %w", ConfigFile, err)
+	}
+	if !advisoryLine.Match(data) {
+		return false, nil
+	}
+	line := "enforcement: strict"
+	if note != "" {
+		line += " # " + note
+	}
+	out := advisoryLine.ReplaceAllLiteral(data, []byte(line))
+	return true, writeFile(path, string(out))
 }
 
 func writeFile(path, content string) error {

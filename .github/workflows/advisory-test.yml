@@ -1,0 +1,70 @@
+# End-to-end test of advisory mode: go.yml runs on fixtures/advisory, a
+# module with an errcheck finding and a call to a vulnerable function
+# (GO-2021-0113 in golang.org/x/text v0.3.5). In advisory mode every job must
+# succeed and report those findings as warning annotations instead of failing.
+name: advisory-test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: advisory-test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go
+    permissions:
+      contents: read
+    uses: ./.github/workflows/go.yml # zizmor: ignore[self-repository] actionlint 1.7.12 rejects the $/ form; a job-level call has no earlier steps that could change the file
+    with:
+      working-directory: fixtures/advisory
+      go-version-file: fixtures/advisory/go.mod
+      enforcement: advisory
+      scope: all
+      cli-from-source: true
+      test-artifact: agent-proof-advisory-tests
+
+  assert:
+    name: assert
+    needs: [go]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read # list the jobs of this run
+      checks: read # read their annotations
+    steps:
+      - name: Every go job succeeded and reported the findings as warnings
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            --jq '.jobs[] | select(.name | startswith("go / ")) | [.id, .name, (.conclusion // "none")] | @tsv')
+          printf '%s\n' "$jobs"
+          fail=0
+          for want in "go / mode" "go / lint" "go / test" "go / govulncheck"; do
+            line=$(printf '%s\n' "$jobs" | awk -F'\t' -v n="$want" '$2 == n')
+            if [ -z "$line" ]; then echo "::error::job '$want' did not run"; fail=1; continue; fi
+            conclusion=$(printf '%s' "$line" | cut -f3)
+            [ "$conclusion" = success ] || { echo "::error::job '$want' concluded $conclusion, want success"; fail=1; }
+          done
+          warnings=""
+          while IFS=$'\t' read -r id _ _; do
+            [ -n "$id" ] || continue
+            warnings+=$(gh api --paginate "repos/$REPO/check-runs/$id/annotations" \
+              --jq '.[] | select(.annotation_level == "warning") | .title')$'\n'
+          done <<< "$jobs"
+          printf 'warning annotations:\n%s' "$warnings"
+          for want in "golangci-lint errcheck" "govulncheck GO-2021-0113"; do
+            grep -qxF "$want" <<< "$warnings" || { echo "::error::no warning annotation '$want'"; fail=1; }
+          done
+          exit "$fail"

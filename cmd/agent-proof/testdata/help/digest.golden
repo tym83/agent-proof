@@ -1,0 +1,15 @@
+Usage: agent-proof digest [flags] [<brief>]
+
+print the policy and the rules that apply to a task
+
+Prints a short digest for an agent: the enforcement mode, the size limit,
+the verify command, the gate files, how to check before pushing, and the
+principles and rules that apply. They are chosen from the languages of the
+policy and, with a brief, from the paths and topics it names. The plugin's
+SessionStart hook adds the digest to the session.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --limit int
+        most rules to list in each group (default "12")

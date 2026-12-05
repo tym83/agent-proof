@@ -1,0 +1,53 @@
+# graduate switches an advisory repository to strict once the backlog issue
+# shows at most graduation.maxBacklog findings.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+# Too many findings: exit 1 and nothing changes.
+! exec agent-proof graduate --backlog big.md
+stdout 'Backlog of 2026-12-01: 7 findings in existing code; graduation.maxBacklog is 5\.'
+stdout 'Not ready: 2 findings must go'
+grep '^enforcement: advisory' .agent-proof.yaml
+
+# Within the limit: --check reports, a plain run rewrites the policy.
+exec agent-proof graduate --backlog small.md --check
+stdout 'Ready to graduate'
+grep '^enforcement: advisory' .agent-proof.yaml
+exec agent-proof graduate --backlog small.md
+stdout 'Switched .agent-proof.yaml to enforcement: strict'
+stdout 'gh api -X POST repos/OWNER/REPO/rulesets'
+grep '^enforcement: strict # graduated [0-9-]+ with a backlog of 4 \(limit 5\)$' .agent-proof.yaml
+grep '^  maxBacklog: 5$' .agent-proof.yaml
+exec git commit -q -am graduate
+exec agent-proof config
+stdout 'enforcement +"strict"'
+stdout 'graduation.maxBacklog +5'
+
+# A strict repository has nothing to graduate.
+exec agent-proof graduate --backlog small.md
+stdout 'already sets enforcement: strict'
+
+# A backlog without counts cannot be judged.
+cp advisory.yaml .agent-proof.yaml
+! exec agent-proof graduate --backlog empty.md
+stderr 'the backlog has no counts yet'
+
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory # findings are reported, never fail the verdict
+approvers: [1]
+graduation:
+  maxBacklog: 5
+-- advisory.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+approvers: [1]
+-- big.md --
+<!-- agent-proof-backlog-state {"history":[{"date":"2026-12-01","total":7,"rules":{"golangci-lint errcheck":7}}]} -->
+-- small.md --
+<!-- agent-proof-backlog-state {"history":[{"date":"2026-12-01","total":7,"rules":{}},{"date":"2026-12-02","total":4,"rules":{}}]} -->
+-- empty.md --
+no state here

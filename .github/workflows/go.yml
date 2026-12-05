@@ -2,6 +2,9 @@
 # own CI. It never replaces that CI.
 #
 # Jobs:
+#   mode      reads the enforcement mode: the `enforcement` input, else the
+#             base commit's .agent-proof.yaml, else the head's (the pull
+#             request that adopts agent-proof), else strict
 #   lint      golangci-lint with the repository's config, or agent-proof's
 #   generate  optional; fails when the generate command changes tracked files
 #   test      runs the tests itself through `go test -json` (head.json), runs
@@ -9,6 +12,17 @@
 #             coverage and reports diff coverage; uploads all of it as the
 #             artifact named by `test-artifact` for acceptance.yml
 #   vuln      govulncheck
+#
+# Ratchet: lint and govulncheck judge only what the pull request introduces.
+# A lint finding is new when it sits on a line the pull request adds; a
+# vulnerability is new when the base commit does not have it. Everything
+# else is existing debt: it is counted in the job summary and listed in the
+# issue that backlog.yml keeps, and it never fails the job.
+#
+# Advisory mode: no job fails on findings. New findings become warning
+# annotations and lead the job summary; failing tests and a stale generate
+# become warnings too. Strict mode fails on new findings, failing tests and a
+# stale generate, as before.
 #
 # The test results are judged by `agent-proof verdict` in acceptance.yml
 # (AP-TEST-005, AP-TEST-006, AP-TEST-008); see the caller example there.
@@ -20,15 +34,15 @@ on:
       test-command:
         description: >-
           Command that runs the tests and prints `go test -json` events on
-          stdout. Run through bash in the repository root.
+          stdout. Run through bash in the working directory.
         type: string
         required: false
         default: go test -race -shuffle=on -json ./...
       lint-config:
         description: >-
-          Path to a golangci-lint config in the repository. Empty: use the
-          repository's .golangci.* if present, else the agent-proof config of
-          the release named by `version`.
+          Path to a golangci-lint config, relative to the working directory.
+          Empty: use the .golangci.* of the working directory if present,
+          else the agent-proof config of the release named by `version`.
         type: string
         required: false
         default: ""
@@ -40,10 +54,15 @@ on:
         required: false
         default: ""
       go-version-file:
-        description: Path to go.mod or go.work that sets the Go version.
+        description: Path to go.mod or go.work that sets the Go version, relative to the repository root.
         type: string
         required: false
         default: go.mod
+      working-directory:
+        description: Directory of the Go module, relative to the repository root.
+        type: string
+        required: false
+        default: "."
       coverage-threshold:
         description: Diff coverage, in percent of changed lines, below which a warning is reported.
         type: number
@@ -55,15 +74,34 @@ on:
         required: false
         default: agent-proof-go-tests
       version:
-        description: agent-proof release whose Go lint config is used when the repository has none.
+        description: agent-proof release whose CLI and Go lint config are used.
         type: string
         required: false
-        default: "0.3.0"
-      lint-new-only:
+        default: "0.4.0"
+      enforcement:
         description: >-
-          Report only issues on lines the pull request changes
-          (--new-from-merge-base). Use it while an existing repository adopts
-          the agent-proof config; new repositories leave it off.
+          strict or advisory. Empty reads the mode from .agent-proof.yaml as
+          the verdict does.
+        type: string
+        required: false
+        default: ""
+      scope:
+        description: >-
+          diff (default): only findings that the pull request introduces
+          count. all: every finding counts, for repositories that keep no
+          debt.
+        type: string
+        required: false
+        default: diff
+      lint-new-only:
+        description: Deprecated and ignored; the lint is scoped by `scope`.
+        type: boolean
+        required: false
+        default: false
+      cli-from-source:
+        description: >-
+          Build the agent-proof CLI from the checked-out repository instead of
+          downloading the release. Only agent-proof's own CI uses it.
         type: boolean
         required: false
         default: false
@@ -76,12 +114,66 @@ on:
 permissions: {}
 
 jobs:
-  lint:
-    name: lint
+  mode:
+    name: mode
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       contents: read
+    outputs:
+      advisory: ${{ steps.mode.outputs.advisory }}
+    steps:
+      - name: Read the enforcement mode
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ENFORCEMENT: ${{ inputs.enforcement }}
+        run: |
+          set -euo pipefail
+          # read_mode <rev>: prints the mode of the policy at rev; exit 1 when
+          # the revision has no policy, 3 when the API cannot be read.
+          read_mode() {
+            local err="$RUNNER_TEMP/mode.err" body
+            if body=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.agent-proof.yaml?ref=$1" 2> "$err"); then
+              m=$(printf '%s\n' "$body" | sed -nE "s/^enforcement:[[:space:]]*[\"']?([a-z]+).*/\1/p" | head -n1)
+              echo "${m:-strict}"
+              return 0
+            fi
+            grep -q 'HTTP 404' "$err" && return 1
+            cat "$err" >&2
+            return 3
+          }
+          rc=0
+          case "$ENFORCEMENT" in
+            strict|advisory) mode=$ENFORCEMENT; from="the enforcement input" ;;
+            "")
+              from="the base commit's policy"
+              if [ -n "$BASE_SHA" ]; then mode=$(read_mode "$BASE_SHA") || rc=$?; else rc=1; fi
+              if [ "$rc" -eq 1 ]; then
+                from="the policy of the head, which adopts agent-proof"
+                rc=0; mode=$(read_mode "$HEAD_SHA") || rc=$?
+              fi
+              if [ "$rc" -eq 1 ]; then rc=0; mode=strict; from="the built-in default; no policy"; fi
+              [ "$rc" -eq 0 ] || exit 3
+              ;;
+            *) echo "::error title=agent-proof::input 'enforcement' must be strict, advisory or empty, got '$ENFORCEMENT'"; exit 2 ;;
+          esac
+          echo "Enforcement: $mode, from $from."
+          if [ "$mode" = advisory ]; then echo "advisory=true" >> "$GITHUB_OUTPUT"; else echo "advisory=false" >> "$GITHUB_OUTPUT"; fi
+
+  lint:
+    name: lint
+    needs: [mode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -93,12 +185,40 @@ jobs:
         with:
           go-version-file: ${{ inputs.go-version-file }}
 
+      - name: Get the agent-proof CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-proof"
+          mkdir -p "$dir"
+          if [ "$FROM_SOURCE" = "true" ]; then
+            (cd "$GITHUB_WORKSPACE" && GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof)
+          else
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              exit 2
+            fi
+            asset="agent-proof_${VERSION}_linux_amd64"
+            gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+            gh attestation verify "$dir/$asset" \
+              --repo tym83/agent-proof \
+              --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+              --source-ref "refs/tags/v$VERSION" \
+              --deny-self-hosted-runners
+            install -m 0755 "$dir/$asset" "$dir/agent-proof"
+          fi
+          echo "$dir" >> "$GITHUB_PATH"
+
       - name: Choose the lint config
         id: config
         env:
           GH_TOKEN: ${{ github.token }}
           LINT_CONFIG: ${{ inputs.lint-config }}
           VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
         run: |
           set -euo pipefail
           if [ -n "$LINT_CONFIG" ]; then
@@ -109,9 +229,9 @@ jobs:
           for f in .golangci.yml .golangci.yaml .golangci.toml .golangci.json; do
             if [ -f "$f" ]; then echo "path=$f" >> "$GITHUB_OUTPUT"; exit 0; fi
           done
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error title=agent-proof::input 'version' must be a release version such as 0.1.0, got '$VERSION'"
-            exit 2
+          if [ "$FROM_SOURCE" = "true" ]; then
+            echo "path=$GITHUB_WORKSPACE/configs/go/.golangci.yml" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           dir="$RUNNER_TEMP/agent-proof-configs"
           asset="agent-proof-configs_${VERSION}.tar.gz"
@@ -125,33 +245,53 @@ jobs:
           tar -xzf "$dir/$asset" -C "$dir"
           echo "path=$dir/configs/go/.golangci.yml" >> "$GITHUB_OUTPUT"
 
-      - name: Choose the lint scope
-        id: scope
-        env:
-          NEW_ONLY: ${{ inputs.lint-new-only }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          CONFIG: ${{ steps.config.outputs.path }}
-        run: |
-          # The agent-proof config resolves paths from the git root
-          # (relative-path-mode: gitroot), so the lint runs inside the checkout.
-          args="--config=$CONFIG"
-          if [ "$NEW_ONLY" = "true" ] && [ -n "$BASE_SHA" ]; then
-            args="$args --new-from-merge-base=$BASE_SHA"
-          fi
-          echo "args=$args" >> "$GITHUB_OUTPUT"
-
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: ${{ inputs.golangci-lint-version }}
-          args: ${{ steps.scope.outputs.args }}
+          install-only: true
+
+      - name: Run golangci-lint
+        env:
+          CONFIG: ${{ steps.config.outputs.path }}
+        run: |
+          set -uo pipefail
+          # Every issue is collected (no per-linter caps), so the debt count
+          # is complete; agent-proof findings decides what is new.
+          golangci-lint run --config="$CONFIG" \
+            --output.json.path="$RUNNER_TEMP/lint.json" --output.text.path=stderr \
+            --issues-exit-code=0 --max-issues-per-linter=0 --max-same-issues=0 ./...
+          rc=$?
+          if [ "$rc" -ne 0 ]; then
+            echo "::error title=agent-proof::golangci-lint could not run (exit $rc); see the log"
+            exit 3
+          fi
+
+      - name: Report new lint findings and debt
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          mode=strict
+          [ "$ADVISORY" = true ] && mode=advisory
+          base=()
+          [ -n "$BASE_SHA" ] && base=(--base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")")
+          agent-proof findings --tool golangci-lint --input "$RUNNER_TEMP/lint.json" \
+            "${base[@]}" --head "$HEAD_SHA" --scope "$SCOPE" --mode "$mode" -o github
 
   generate:
     name: generate
+    needs: [mode]
     if: ${{ inputs.generate-command != '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -167,21 +307,29 @@ jobs:
         run: bash -euo pipefail -c "$GENERATE_COMMAND"
 
       - name: Check that generated files are committed
+        env:
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
         run: |
           changed=$(git status --porcelain --untracked-files=no)
           if [ -n "$changed" ]; then
-            echo "::error title=agent-proof::the generate command changed tracked files; run it and commit the result"
+            level=error
+            [ "$ADVISORY" = true ] && level=warning
+            echo "::$level title=agent-proof::the generate command changed tracked files; run it and commit the result"
             printf '%s\n' "$changed"
             git --no-pager diff --stat
-            exit 1
+            [ "$ADVISORY" = true ] || exit 1
           fi
 
   test:
     name: test
+    needs: [mode]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -210,7 +358,7 @@ jobs:
           echo "exit=$rc" >> "$GITHUB_OUTPUT"
           failures=$(jq -R -c 'fromjson? | select(type == "object" and (.Action == "fail" or .Action == "build-fail"))' "$out/head.json" | head -n 50)
           if [ -n "$failures" ]; then
-            echo "::error title=agent-proof::test failure events in the run (AP-TEST-008)"
+            echo "::warning title=agent-proof::test failure events in the run (AP-TEST-008)"
             printf '%s\n' "$failures"
           fi
           echo "test command exit code: $rc"
@@ -220,15 +368,18 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKDIR: ${{ inputs.working-directory }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/agent-proof-go-tests"
           merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          prefix=$(git rev-parse --show-prefix)
           : > "$out/base.json"
-          # Test functions per file at a revision.
-          tests_at() { git show "$1:$2" 2>/dev/null | sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' | sort -u; }
+          # Test functions per file at a revision; paths are relative to the
+          # working directory.
+          tests_at() { git show "$1:$prefix$2" 2>/dev/null | sed -nE 's/^func (Test[A-Za-z0-9_]*)\(.*/\1/p' | sort -u; }
           declare -A new_by_dir=()
-          mapfile -t changed < <(git diff --name-only --diff-filter=AM "$merge_base" "$HEAD_SHA" -- '*_test.go')
+          mapfile -t changed < <(git diff --relative --name-only --diff-filter=AM "$merge_base" "$HEAD_SHA" -- '*_test.go')
           for f in "${changed[@]}"; do
             added=$(comm -13 <(tests_at "$merge_base" "$f") <(tests_at "$HEAD_SHA" "$f"))
             [ -z "$added" ] && continue
@@ -241,12 +392,13 @@ jobs:
           fi
           tree="$RUNNER_TEMP/agent-proof-base-tree"
           git worktree add --detach "$tree" "$merge_base"
+          wd="$tree/$WORKDIR"
           # Bring the PR's test files and test data into the base tree, so the
           # new tests run against the code they are meant to fix.
-          git diff --name-only --diff-filter=AM "$merge_base" "$HEAD_SHA" -- '*_test.go' '**/testdata/**' |
+          git diff --relative --name-only --diff-filter=AM "$merge_base" "$HEAD_SHA" -- '*_test.go' '**/testdata/**' |
             while IFS= read -r f; do
-              mkdir -p "$tree/$(dirname "$f")"
-              git show "$HEAD_SHA:$f" > "$tree/$f"
+              mkdir -p "$wd/$(dirname "$f")"
+              git show "$HEAD_SHA:$prefix$f" > "$wd/$f"
             done
           for d in "${!new_by_dir[@]}"; do
             # shellcheck disable=SC2086 # word splitting of the test list is intended
@@ -254,7 +406,7 @@ jobs:
             echo "base run: ./$d -run '$pattern'"
             # A failing run is the expected result for a reproducing test;
             # the verdict classifies it from the events.
-            if ! (cd "$tree" && go test -json -count=1 -run "$pattern" "./$d") >> "$out/base.json"; then
+            if ! (cd "$wd" && go test -json -count=1 -run "$pattern" "./$d") >> "$out/base.json"; then
               echo "base run of ./$d failed (expected for a reproducing test)"
             fi
           done
@@ -278,7 +430,7 @@ jobs:
           go list -f '{{.Dir}} {{.ImportPath}}' ./... 2>/dev/null |
             awk -v root="$root" '{ d = $1; if (d == root) d = "."; else sub("^" root "/", "", d); print d, $2 }' > "$out/packages.txt"
           # changed non-test Go lines: "file line"
-          git diff -U0 --no-color "$merge_base" "$HEAD_SHA" -- '*.go' ':(exclude)*_test.go' ':(exclude)vendor/**' |
+          git diff --relative -U0 --no-color "$merge_base" "$HEAD_SHA" -- '*.go' ':(exclude)*_test.go' ':(exclude)vendor/**' |
             awk '/^\+\+\+ b\// { f = substr($0, 7); next }
                  /^@@/ { match($0, /\+[0-9]+(,[0-9]+)?/); h = substr($0, RSTART + 1, RLENGTH - 1)
                          n = split(h, p, ","); cnt = (n == 1) ? 1 : p[2]
@@ -328,28 +480,102 @@ jobs:
       - name: Fail on a failing test run
         env:
           RC: ${{ steps.head.outputs.exit }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
         run: |
           if [ "$RC" != "0" ]; then
+            if [ "$ADVISORY" = true ]; then
+              echo "::warning title=agent-proof::the test command exited with $RC (advisory mode: the job does not fail; the verdict reports the failing tests)"
+              exit 0
+            fi
             echo "::error title=agent-proof::the test command exited with $RC"
             exit 1
           fi
 
   vuln:
     name: govulncheck
+    needs: [mode]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: ${{ inputs.go-version-file }}
 
-      - name: Run govulncheck
+      - name: Get the agent-proof CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
         run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          "$(go env GOPATH)/bin/govulncheck" ./...
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-proof"
+          mkdir -p "$dir"
+          if [ "$FROM_SOURCE" = "true" ]; then
+            (cd "$GITHUB_WORKSPACE" && GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof)
+          else
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              exit 2
+            fi
+            asset="agent-proof_${VERSION}_linux_amd64"
+            gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+            gh attestation verify "$dir/$asset" \
+              --repo tym83/agent-proof \
+              --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+              --source-ref "refs/tags/v$VERSION" \
+              --deny-self-hosted-runners
+            install -m 0755 "$dir/$asset" "$dir/agent-proof"
+          fi
+          echo "$dir" >> "$GITHUB_PATH"
+
+      - name: Run govulncheck on the head and, for new findings, on the base
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          WORKDIR: ${{ inputs.working-directory }}
+        run: |
+          set -uo pipefail
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          govulncheck="$(go env GOPATH)/bin/govulncheck"
+          if ! "$govulncheck" -format json ./... > "$RUNNER_TEMP/vuln.json"; then
+            echo "::error title=agent-proof::govulncheck could not run; see the log"
+            exit 3
+          fi
+          called=$(jq -s '[.[] | select(.finding != null and .finding.trace[0].function != null)] | length' "$RUNNER_TEMP/vuln.json")
+          if [ "$called" -eq 0 ] || [ -z "$BASE_SHA" ]; then
+            exit 0
+          fi
+          # Some vulnerabilities are reachable: scan the merge base too, so
+          # only the ones this pull request brings in count as new.
+          tree="$RUNNER_TEMP/agent-proof-vuln-base"
+          git worktree add --detach "$tree" "$(git merge-base "$BASE_SHA" "$HEAD_SHA")"
+          if ! (cd "$tree/$WORKDIR" && "$govulncheck" -format json ./...) > "$RUNNER_TEMP/vuln-base.json"; then
+            echo "::warning title=agent-proof::govulncheck could not run on the base; its findings count as existing code"
+            rm -f "$RUNNER_TEMP/vuln-base.json"
+          fi
+
+      - name: Report new vulnerabilities and debt
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
+          SCOPE: ${{ inputs.scope }}
+        run: |
+          set -euo pipefail
+          mode=strict
+          [ "$ADVISORY" = true ] && mode=advisory
+          args=(--tool govulncheck --input "$RUNNER_TEMP/vuln.json" --head "$HEAD_SHA" --scope "$SCOPE" --mode "$mode" -o github)
+          [ -n "$BASE_SHA" ] && args+=(--base "$(git merge-base "$BASE_SHA" "$HEAD_SHA")")
+          [ -f "$RUNNER_TEMP/vuln-base.json" ] && args+=(--base-input "$RUNNER_TEMP/vuln-base.json")
+          agent-proof findings "${args[@]}"

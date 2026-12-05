@@ -32,8 +32,8 @@ The plugin gives the same feedback earlier, on the agent's own machine, so that 
 Install the CLI from a release and check its provenance:
 
 ```bash
-gh release download v0.3.0 --repo tym83/agent-proof --pattern 'agent-proof_0.3.0_darwin_arm64'
-gh attestation verify agent-proof_0.3.0_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.4.0 --repo tym83/agent-proof --pattern 'agent-proof_0.4.0_darwin_arm64'
+gh attestation verify agent-proof_0.4.0_darwin_arm64 --repo tym83/agent-proof
 ```
 
 In the repository you want to protect, run `agent-proof init`. It writes `.agent-proof.yaml`, a caller workflow and CODEOWNERS lines for the gate files, and prints the repository ruleset to apply. That ruleset makes `agent-proof / verdict` a required check, requires code-owner review for gate files and dismisses stale approvals. Until the ruleset exists, every verdict reports `AP-REPO-001`.
@@ -48,6 +48,16 @@ claude plugin install agent-proof@agent-proof
 ```
 
 At the start of each task, run `agent-proof task start <brief.md>`; it resets the local report. Before opening the pull request, run `agent-proof report push` to put the report into its body. To see why a rule fired and how to fix it, run `agent-proof explain <rule-id>`.
+
+## Existing code, the backlog and switching to strict
+
+A repository that adopts agent-proof usually already has lint findings and known vulnerabilities in code that nobody is changing. If CI judged every pull request by the whole repository, each one would fail for reasons its author did not cause. The reusable workflows therefore apply a ratchet: they run golangci-lint, govulncheck, osv-scanner, zizmor, Vale and gitleaks over the whole tree, but only the findings that the pull request introduces count. A lint finding is new when it sits on a line the pull request adds, and a vulnerability is new when the base commit does not have it. New findings fail the job in strict mode and become warnings in advisory mode; the rest is counted in the job summary as existing debt. The `scope: all` input makes every finding count, for repositories that keep no debt.
+
+The pull request that adopts agent-proof has no policy in its base commit. Its verdict and the workflows are judged in the mode of the policy that the pull request adds, so an advisory adoption does not fail on the strict default, and the verdict says so in a note.
+
+The debt does not disappear by itself, so `agent-proof init` also writes a caller of `backlog.yml`. That workflow runs the same tools over the default branch every week and on every push to it. It keeps one issue, "agent-proof backlog", where the findings are grouped by tool and rule with their counts, the change since the previous run and the trend. The issue is a work queue for agents. When it has shrunk to `graduation.maxBacklog` findings (0 by default), `agent-proof graduate` switches the policy from `enforcement: advisory` to `enforcement: strict` and prints the branch ruleset to apply after the change is merged; `agent-proof graduate --check` only reports how far the repository is from that point.
+
+Before pushing, `agent-proof check --local` runs the same tools, the tests and the gate on the working tree and reports what the change introduces. [docs/local-check.md](docs/local-check.md) describes it and a pod manifest for running it in a cluster.
 
 ## Site checks and persona walkthroughs
 
@@ -66,7 +76,7 @@ Persona walkthroughs ([runners/persona](runners/persona/README.md)) find what su
 
 ## Status
 
-Version 0.3 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for later versions. Since 0.3 the verdict can run in advisory mode.
+Version 0.4 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for later versions. Since 0.3 the verdict can run in advisory mode. Version 0.4 judges pull requests only by the findings they introduce, keeps the backlog issue for the rest, switches a repository to strict mode with `agent-proof graduate` and checks a change locally with `agent-proof check --local`.
 
 ## License
 

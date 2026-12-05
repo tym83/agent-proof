@@ -1,0 +1,18 @@
+Usage: agent-proof graduate [flags]
+
+switch an advisory repository to strict once its backlog is small enough
+
+Reads the open issue "agent-proof backlog" through gh (or --backlog) and
+compares its latest total with graduation.maxBacklog in .agent-proof.yaml
+(0 when unset). At or below the limit it rewrites enforcement: advisory to
+enforcement: strict in the working tree and prints the branch ruleset to
+apply after the change is merged. Above the limit it exits 1 and says how
+many findings remain. --check only reports.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --backlog file
+        read the backlog issue body from this file instead of through gh
+  --check
+        report whether the repository can graduate; write nothing

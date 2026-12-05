@@ -29,6 +29,10 @@ case "$1" in
     [[ -n "${STUB_GATE_STDERR:-}" ]] && echo "$STUB_GATE_STDERR" >&2
     exit "${STUB_GATE_RC:-0}"
     ;;
+  digest)
+    [[ -n "${STUB_DIGEST_FAIL:-}" ]] && { echo "stub: digest failed" >&2; exit 1; }
+    echo "agent-proof digest (stub): enforcement strict"
+    ;;
   report)
     [[ "$2" = "set-status" ]] && exit 0
     exit 2

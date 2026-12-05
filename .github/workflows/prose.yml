@@ -1,6 +1,9 @@
 # Reusable workflow: Vale with the agent-proof English style on the Markdown
 # files a pull request changes (all matching files on other events).
 #
+# Only alerts on the lines the pull request adds count (ratchet); in
+# advisory mode they are warnings and the job does not fail.
+#
 # The style comes from the agent-proof release named by `version`, as an
 # attested archive. A repository with its own .vale.ini keeps it; the style is
 # then available under the StylesPath printed in the log.
@@ -10,10 +13,31 @@ on:
   workflow_call:
     inputs:
       version:
-        description: agent-proof release whose Vale style is used.
+        description: agent-proof release whose CLI and Vale style are used.
         type: string
         required: false
-        default: "0.3.0"
+        default: "0.4.0"
+      enforcement:
+        description: >-
+          strict or advisory. Empty reads the mode from .agent-proof.yaml as
+          the verdict does.
+        type: string
+        required: false
+        default: ""
+      scope:
+        description: >-
+          diff (default): only alerts on the lines the pull request adds
+          count. all: every alert in the checked files counts.
+        type: string
+        required: false
+        default: diff
+      cli-from-source:
+        description: >-
+          Build the agent-proof CLI from the checked-out repository instead of
+          downloading the release. Only agent-proof's own CI uses it.
+        type: boolean
+        required: false
+        default: false
       paths:
         description: Space-separated git pathspecs of files to check.
         type: string
@@ -41,8 +65,59 @@ on:
 permissions: {}
 
 jobs:
+  mode:
+    name: mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      advisory: ${{ steps.mode.outputs.advisory }}
+    steps:
+      - name: Read the enforcement mode
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ENFORCEMENT: ${{ inputs.enforcement }}
+        run: |
+          set -euo pipefail
+          # read_mode <rev>: prints the mode of the policy at rev; exit 1 when
+          # the revision has no policy, 3 when the API cannot be read.
+          read_mode() {
+            local err="$RUNNER_TEMP/mode.err" body
+            if body=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.agent-proof.yaml?ref=$1" 2> "$err"); then
+              m=$(printf '%s\n' "$body" | sed -nE "s/^enforcement:[[:space:]]*[\"']?([a-z]+).*/\1/p" | head -n1)
+              echo "${m:-strict}"
+              return 0
+            fi
+            grep -q 'HTTP 404' "$err" && return 1
+            cat "$err" >&2
+            return 3
+          }
+          rc=0
+          case "$ENFORCEMENT" in
+            strict|advisory) mode=$ENFORCEMENT; from="the enforcement input" ;;
+            "")
+              from="the base commit's policy"
+              if [ -n "$BASE_SHA" ]; then mode=$(read_mode "$BASE_SHA") || rc=$?; else rc=1; fi
+              if [ "$rc" -eq 1 ]; then
+                from="the policy of the head, which adopts agent-proof"
+                rc=0; mode=$(read_mode "$HEAD_SHA") || rc=$?
+              fi
+              if [ "$rc" -eq 1 ]; then rc=0; mode=strict; from="the built-in default; no policy"; fi
+              [ "$rc" -eq 0 ] || exit 3
+              ;;
+            *) echo "::error title=agent-proof::input 'enforcement' must be strict, advisory or empty, got '$ENFORCEMENT'"; exit 2 ;;
+          esac
+          echo "Enforcement: $mode, from $from."
+          if [ "$mode" = advisory ]; then echo "advisory=true" >> "$GITHUB_OUTPUT"; else echo "advisory=false" >> "$GITHUB_OUTPUT"; fi
+
   vale:
     name: vale
+    needs: [mode]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -59,10 +134,37 @@ jobs:
           go-version: stable
           cache: false
 
+      - name: Get the agent-proof CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+          FROM_SOURCE: ${{ inputs.cli-from-source }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/agent-proof"
+          mkdir -p "$dir"
+          if [ "$FROM_SOURCE" = "true" ]; then
+            (cd "$GITHUB_WORKSPACE" && GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof)
+          else
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              exit 2
+            fi
+            asset="agent-proof_${VERSION}_linux_amd64"
+            gh release download "v$VERSION" --repo tym83/agent-proof --pattern "$asset" --dir "$dir"
+            gh attestation verify "$dir/$asset" \
+              --repo tym83/agent-proof \
+              --signer-workflow tym83/agent-proof/.github/workflows/release.yml \
+              --source-ref "refs/tags/v$VERSION" \
+              --deny-self-hosted-runners
+            install -m 0755 "$dir/$asset" "$dir/agent-proof"
+          fi
+          echo "$dir" >> "$GITHUB_PATH"
+
       - name: Install Vale
         env:
           VALE_VERSION: ${{ inputs.vale-version }}
-        run: go install "github.com/vale-cli/vale/v3/cmd/vale@$VALE_VERSION"
+        run: GOTOOLCHAIN=auto go install "github.com/vale-cli/vale/v3/cmd/vale@$VALE_VERSION"
 
       - name: Get the agent-proof style
         id: style
@@ -100,6 +202,8 @@ jobs:
           PATHS: ${{ inputs.paths }}
           STYLES: ${{ steps.style.outputs.styles }}
           FAIL_LEVEL: ${{ inputs.fail-level }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
+          SCOPE: ${{ inputs.scope }}
         run: |
           set -euo pipefail
           read -ra specs <<< "$PATHS"
@@ -129,13 +233,22 @@ jobs:
             cat "$RUNNER_TEMP/vale.json"
             exit 3
           fi
-          # Annotations: suggestion -> notice, warning -> warning, error -> error.
-          jq -r 'to_entries[] | .key as $f | .value[] |
-            (if .Severity == "error" then "error" elif .Severity == "warning" then "warning" else "notice" end) as $lvl |
-            "::\($lvl) file=\($f),line=\(.Line),col=\(.Span[0]),title=\(.Check)::\(.Message)"' "$RUNNER_TEMP/vale.json"
-          failing=$(jq --arg level "$FAIL_LEVEL" '
+          # Alerts below the fail level are notices; agent-proof findings
+          # reports the rest below.
+          jq -r --arg level "$FAIL_LEVEL" '
             {"suggestion": 0, "warning": 1, "error": 2} as $rank |
-            [to_entries[].value[] | select($rank[.Severity] >= $rank[$level])] | length' "$RUNNER_TEMP/vale.json")
+            to_entries[] | .key as $f | .value[] | select($rank[.Severity] < $rank[$level]) |
+            "::notice file=\($f),line=\(.Line),col=\(.Span[0]),title=\(.Check)::\(.Message)"' "$RUNNER_TEMP/vale.json"
+          # Alerts at the fail level or above, in the same shape, judged on
+          # the lines the change adds.
+          jq --arg level "$FAIL_LEVEL" '
+            {"suggestion": 0, "warning": 1, "error": 2} as $rank |
+            with_entries(.value |= map(select($rank[.Severity] >= $rank[$level])))' "$RUNNER_TEMP/vale.json" > "$RUNNER_TEMP/vale-failing.json"
           total=$(jq '[to_entries[].value[]] | length' "$RUNNER_TEMP/vale.json")
-          echo "Vale: $total alerts in ${#files[@]} files; $failing at level $FAIL_LEVEL or above."
-          [ "$failing" -eq 0 ]
+          echo "Vale: $total alerts in ${#files[@]} files."
+          mode=strict
+          [ "$ADVISORY" = true ] && mode=advisory
+          base=()
+          [ -n "$BASE_SHA" ] && base=(--base "$merge_base")
+          agent-proof findings --tool vale --input "$RUNNER_TEMP/vale-failing.json" "${base[@]}" \
+            --head "${HEAD_SHA:-HEAD}" --scope "$SCOPE" --mode "$mode" -o github

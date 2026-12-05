@@ -1,0 +1,86 @@
+# A pod with every tool that `agent-proof check --local` runs, for checking a
+# change in a cluster instead of on a laptop. The tools and the Go and npm
+# caches live on the volume, so they are installed once and survive a
+# restart of the pod. See docs/local-check.md.
+#
+#   kubectl apply -n <namespace> -f hack/local-check-pod.yaml
+#   kubectl wait -n <namespace> --for=condition=Ready pod/agent-proof-check --timeout=15m
+#
+# The first start installs the tools (a few minutes); the pod is Ready when
+# /cache/bin/.ready exists. Tool versions match the reusable workflows.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: agent-proof-cache
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: agent-proof-check
+  labels:
+    app.kubernetes.io/name: agent-proof-check
+spec:
+  restartPolicy: Never
+  containers:
+    - name: check
+      image: golang:1.26-bookworm
+      command:
+        - bash
+        - -euo
+        - pipefail
+        - -c
+        - |
+          if [ ! -e /cache/bin/.ready ]; then
+            mkdir -p /cache/bin
+            export GOBIN=/cache/bin
+            go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+            go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+            go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+            go install github.com/zricethezav/gitleaks/v8@v8.30.1
+            go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+            go install github.com/vale-cli/vale/v3/cmd/vale@v3.29.0
+            go install github.com/tym83/agent-proof/cmd/agent-proof@v0.4.0
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends python3-venv jq shellcheck xz-utils > /dev/null
+            python3 -m venv /cache/zizmor
+            /cache/zizmor/bin/pip install -q zizmor==1.33.1
+            ln -sf /cache/zizmor/bin/zizmor /cache/bin/zizmor
+            curl -fsSL https://nodejs.org/dist/v22.12.0/node-v22.12.0-linux-x64.tar.xz | tar -xJ -C /cache
+            ln -sfn /cache/node-v22.12.0-linux-x64 /cache/node
+            touch /cache/bin/.ready
+          fi
+          exec sleep infinity
+      env:
+        - name: PATH
+          value: /cache/bin:/cache/node/bin:/go/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+        - name: GOFLAGS
+          value: -p=2
+        - name: GOCACHE
+          value: /cache/go-build
+        - name: GOMODCACHE
+          value: /cache/go-mod
+        - name: npm_config_cache
+          value: /cache/npm
+      readinessProbe:
+        exec:
+          command: [test, -e, /cache/bin/.ready]
+        periodSeconds: 10
+      resources:
+        requests:
+          cpu: "2"
+          memory: 4Gi
+        limits:
+          cpu: "4"
+          memory: 8Gi
+      volumeMounts:
+        - name: cache
+          mountPath: /cache
+  volumes:
+    - name: cache
+      persistentVolumeClaim:
+        claimName: agent-proof-cache

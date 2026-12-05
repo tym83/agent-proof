@@ -3,7 +3,7 @@
 # the plugin's version is installed in ${CLAUDE_PLUGIN_DATA} and verified with
 # `gh attestation verify` (same identity as CI), copies it to
 # .agent-proof/bin in the worktree and puts that directory on the Bash PATH,
-# and
+# adds the policy digest (`agent-proof digest`) to the session context, and
 # warns when Claude Code is too old for the fail-closed guard. In an
 # untrusted worktree it prints one line saying the hooks are off. With a dev
 # binary named in AGENT_PROOF_DEV_BIN or ~/.config/agent-proof/dev-bin
@@ -72,6 +72,14 @@ if [[ -n "$bin" ]]; then
     messages+=("could not copy the CLI to $root/$AP_LOCAL_BIN ($err), so it is not on the agent's PATH; the hooks still use $bin.")
   fi
   context="agent-proof $version is active in this worktree; its CLI is on the PATH as \`agent-proof\`. Start a new task with \`agent-proof task start <brief>\`; it writes the acceptance report to .agent-proof/report.md, which you edit with Write and Edit (\`agent-proof report template\` prints every field with a note). When the report status is DONE, the Stop hook runs \`agent-proof gate\`; the local gate does not need commit and ci, which CI adds. Publish the report with \`agent-proof report push\`. CI decides whether the pull request can be merged."
+  # The digest (policy, mode, limits and the rules for this repository's
+  # languages) saves the agent from reading the whole policy and rulebook.
+  # A failing digest only leaves it out.
+  if digest=$("$bin" digest -C "$root" 2>/dev/null) && [[ -n "$digest" ]]; then
+    context="$context
+
+$digest"
+  fi
 fi
 
 msg=""

@@ -1,0 +1,26 @@
+Usage: agent-proof check [flags]
+
+run the CI linters, scanners, tests and gate on the working tree (--local)
+
+With --local, runs what CI runs, on the working tree against the merge base:
+golangci-lint, govulncheck, osv-scanner, zizmor and gitleaks (each when the
+repository has something for it and the tool is installed), then go test
+-json and the verdict's code and test rules. Only findings on the lines you
+changed count, as in CI; vulnerabilities count when the base does not have
+them. Exit 1 when anything new is found, in advisory and in strict mode
+alike. Run it before pushing; hack/local-check-pod.yaml is a pod with every
+tool for running it in a cluster.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --base revision
+        base revision; default: the merge base with the remote default branch
+  --local
+        check the working tree (required)
+  --scope string
+        diff: only findings on changed lines count; all: every finding counts (default "diff")
+  --skip-tests
+        skip go test and the gate
+  --tools tools
+        comma-separated tools to run; default: every one that applies

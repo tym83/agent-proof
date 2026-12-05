@@ -1,0 +1,40 @@
+Usage: agent-proof findings [flags]
+
+split a linter's or scanner's findings into new ones and existing debt
+
+Reads the JSON output of one tool and divides its findings: a finding is new
+when it sits on a line that base..head adds, or, for vulnerability scanners,
+when the run on the base (--base-input) does not have it. Everything else is
+existing debt, which the backlog issue tracks. Without --base every finding
+is debt. --scope all makes every finding new.
+
+The mode comes from the policy as the verdict reads it (the base commit's,
+or the head's for the change that adopts agent-proof); --mode overrides it.
+Exit 1 when there are new findings in strict mode. In advisory mode the
+exit code is 0 and the new findings are warnings. With -o github it prints
+annotations and appends a summary to $GITHUB_STEP_SUMMARY.
+
+Tools: golangci-lint (--output.json.path), govulncheck (-format json),
+osv-scanner (--format json), zizmor (--format json), vale (--output JSON),
+gitleaks (--report-format json). Relative paths in the output are taken
+relative to -C.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --base revision
+        base revision; default: the merge base with the remote default branch
+  --base-input file
+        file with the tool's JSON output on the base, for vulnerability scanners
+  --head revision
+        head revision; default: HEAD
+  --input file
+        file with the tool's JSON output on the head
+  --mode string
+        auto (from the policy), strict or advisory (default "auto")
+  -o format
+        output format: text, json or github (default "text")
+  --scope string
+        diff: new findings are those on changed lines; all: every finding is new (default "diff")
+  --tool name
+        name of the tool that wrote the input

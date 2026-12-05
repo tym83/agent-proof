@@ -1,0 +1,88 @@
+# check --local runs the CI tools that are installed on the working tree and
+# counts only findings on the lines the change adds.
+[!exec:sh] skip
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+cp head.go main.go
+mkdir bin
+cp golangci-lint.sh bin/golangci-lint
+chmod 0755 bin/golangci-lint
+env PATH=$WORK/bin:$PATH
+
+! exec agent-proof check --local --base main --skip-tests --tools golangci-lint
+stdout 'Checking the working tree against'
+stdout 'golangci-lint: 1 new findings; 1 in existing code.'
+stdout 'main.go:7 errcheck'
+stdout '1 problems on the lines you changed'
+
+# Without a change on that line nothing counts.
+cp main.go.orig main.go
+exec agent-proof check --local --base main --skip-tests --tools golangci-lint
+stdout 'golangci-lint: no new findings; 1 in existing code.'
+stdout 'No new findings on the lines you changed.'
+
+# A module below the root: the tools run in the -C directory and the paths
+# are reported from the repository root.
+mkdir sub
+cp go.mod sub/go.mod
+cp main.go.orig sub/main.go
+exec git add -A
+exec git commit -q -m sub
+cp head.go sub/main.go
+! exec agent-proof check --local -C sub --base HEAD --skip-tests --tools golangci-lint
+stdout 'golangci-lint: 1 new findings; 1 in existing code.'
+stdout 'sub/main.go:7 errcheck'
+
+! exec agent-proof check --skip-tests
+stderr 'check runs with --local'
+! exec agent-proof check --local --tools eslint
+stderr '--tools takes golangci-lint, govulncheck, osv-scanner, zizmor, gitleaks'
+
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+approvers: [1]
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- main.go --
+package main
+
+import "os"
+
+func main() {
+	os.Remove("a")
+}
+-- main.go.orig --
+package main
+
+import "os"
+
+func main() {
+	os.Remove("a")
+}
+-- head.go --
+package main
+
+import "os"
+
+func main() {
+	os.Remove("a")
+	os.Remove("b")
+}
+-- golangci-lint.sh --
+#!/bin/sh
+# Stub: reports errcheck on lines 6 and 7 of main.go when they call os.Remove.
+for a in "$@"; do
+  case "$a" in --output.json.path=*) out="${a#--output.json.path=}" ;; esac
+done
+issues=""
+for n in 6 7; do
+  if sed -n "${n}p" main.go | grep -q 'os.Remove'; then
+    issues="$issues${issues:+,}{\"FromLinter\":\"errcheck\",\"Text\":\"unchecked\",\"Pos\":{\"Filename\":\"main.go\",\"Line\":$n}}"
+  fi
+done
+printf '{"Issues":[%s]}' "$issues" > "$out"
