@@ -39,7 +39,7 @@ sandbox() {
   export CLAUDE_ENV_FILE="$SANDBOX/env"
   export STUB_LOG="$SANDBOX/calls.log"
   export PATH="$here/stub:$ORIG_PATH"
-  unset STUB_GATE_JSON STUB_GATE_RC STUB_GATE_STDERR STUB_CLAUDE_VERSION AGENT_PROOF_DEV_BIN
+  unset STUB_GATE_JSON STUB_GATE_RC STUB_GATE_STDERR STUB_CLAUDE_VERSION STUB_DIGEST_FAIL AGENT_PROOF_DEV_BIN
   mkdir -p "$HOME/.config/agent-proof" "$CLAUDE_PLUGIN_DATA/bin" "$SANDBOX/repo"
   REPO=$(cd "$SANDBOX/repo" && pwd -P)
   git -C "$REPO" init -q
@@ -267,6 +267,31 @@ if selected "$name"; then
     ok "$name"
   else
     not_ok "$name" "expected context, a PATH export and an ignored copy of the CLI in .agent-proof/bin"
+  fi
+  cleanup
+fi
+
+name="trusted: the policy digest is added to the context"
+if selected "$name"; then
+  sandbox
+  run_hook session-start.sh session-start
+  context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+  if [[ "$RC" -eq 0 ]] && [[ "$context" == *"is active"* ]] && [[ "$context" == *"agent-proof digest (stub)"* ]] &&
+     grep -qxF "digest -C $REPO" "$STUB_LOG"; then ok "$name"; else not_ok "$name" "expected the digest in the context"; fi
+  cleanup
+fi
+
+name="trusted: a failing digest is left out, the context stays"
+if selected "$name"; then
+  sandbox
+  export STUB_DIGEST_FAIL=1
+  run_hook session-start.sh session-start
+  context=$(jq -r '.hookSpecificOutput.additionalContext // empty' <<<"$OUT")
+  message=$(field .systemMessage)
+  if [[ "$RC" -eq 0 ]] && [[ "$context" == *"is active"* ]] && [[ "$context" != *"digest (stub)"* ]] && [[ -z "$message" ]]; then
+    ok "$name"
+  else
+    not_ok "$name" "expected the context without the digest and no message"
   fi
   cleanup
 fi
