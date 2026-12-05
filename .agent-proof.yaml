@@ -2,6 +2,9 @@
 # so a change to this file takes effect only after it is merged.
 apiVersion: agent-proof.dev/v1alpha1
 kind: Project
+# Advisory until the branch ruleset is applied: findings are reported as
+# warnings and never fail the verdict. agent-proof graduate switches it back.
+enforcement: advisory
 languages: [go, shell]
 approvers: [90071493] # numeric GitHub user IDs
 verify:
