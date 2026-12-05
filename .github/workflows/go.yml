@@ -546,7 +546,7 @@ jobs:
           WORKDIR: ${{ inputs.working-directory }}
         run: |
           set -uo pipefail
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck="$(go env GOPATH)/bin/govulncheck"
           if ! "$govulncheck" -format json ./... > "$RUNNER_TEMP/vuln.json"; then
             echo "::error title=agent-proof::govulncheck could not run; see the log"

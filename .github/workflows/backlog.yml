@@ -154,7 +154,7 @@ jobs:
             else
               echo "::error title=agent-proof::golangci-lint could not run"; exit 3
             fi
-            go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+            GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
             if "$(go env GOPATH)/bin/govulncheck" -format json ./... > "$out/vuln.json"; then
               inputs+=(--input "govulncheck=$out/vuln.json")
             else
@@ -162,7 +162,7 @@ jobs:
             fi
           fi
           if [ "$OSV" = true ]; then
-            go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+            GOTOOLCHAIN=auto go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
             "$(go env GOPATH)/bin/osv-scanner" scan source --format json --recursive . > "$out/osv.json"
             case "$?" in
               0|1) inputs+=(--input "osv-scanner=$out/osv.json") ;;
@@ -170,7 +170,7 @@ jobs:
               *) echo "::error title=agent-proof::osv-scanner could not run"; exit 3 ;;
             esac
           fi
-          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          GOTOOLCHAIN=auto go install github.com/zricethezav/gitleaks/v8@v8.30.1
           "$(go env GOPATH)/bin/gitleaks" dir --no-banner --redact --report-format json --report-path "$out/gitleaks.json" .
           case "$?" in
             0|1) inputs+=(--input "gitleaks=$out/gitleaks.json") ;;
