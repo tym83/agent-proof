@@ -32,7 +32,7 @@ Each call runs in `art-director-runs/<reference>/<model>/run-<n>/<order>/` with 
 
 ## References
 
-`references.yaml` keeps only metadata: the product, the URL, the site types it serves as a reference for, the date it was chosen and why. The screenshots are not committed, because the sites' terms do not say that their pages may be redistributed. A project that wants a fixed reference set keeps the captured directory, whose `captured.json` records when each picture was taken, next to its style spec. The owner's own sites are test subjects, never references.
+`references.yaml` keeps only metadata: the product, the URL, the site types it serves as a reference for, the date it was chosen and why. The screenshots are not committed, because the sites' terms do not say that their pages may be redistributed. A project that wants a fixed reference set keeps the captured directory, whose `captured.json` records when each picture was taken, next to its style spec. The owner's own sites are test subjects, never references. A reference must be a product of the same kind that the site's own readers know and would compare it with: for a DevOps training site that is KodeKloud or Killercoda, not a government portal. `capture.mjs` removes cookie banners from the page before the screenshot, without answering them, so the judge compares the design and not the banner. A site that answers an automated browser with a bot check, as Codecademy does, cannot be a reference.
 
 ## Testing the runner
 

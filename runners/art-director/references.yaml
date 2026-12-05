@@ -56,25 +56,50 @@ references:
   - id: govuk-home
     product: GOV.UK
     url: https://www.gov.uk/
-    siteTypes: [docs, education]
+    siteTypes: [docs]
     chosen: 2026-12-04
     why: >-
       Research-backed public service design: few type sizes, two-thirds
       measure, one primary action per section. The reference for plain,
       task-first pages.
-  - id: exercism-home
-    product: Exercism
-    url: https://exercism.org/
+  - id: kodekloud-home
+    product: KodeKloud
+    url: https://kodekloud.com/
     siteTypes: [education]
     chosen: 2026-12-04
     why: >-
-      Free programming-practice platform with tracks and mentoring; the
-      closest well-known product to a DevOps training site.
-  - id: khan-academy-home
-    product: Khan Academy
-    url: https://www.khanacademy.org/
+      The best-known DevOps and Kubernetes training platform, with labs that
+      run in a real environment; what a learner of a DevOps course compares
+      a training site with first.
+  - id: iximiuz-labs-home
+    product: iximiuz Labs
+    url: https://labs.iximiuz.com/
     siteTypes: [education]
     chosen: 2026-12-04
     why: >-
-      Large non-profit learning platform; a reference for course navigation
-      and a calm, friendly visual style for learners.
+      Hands-on courses and challenges on Linux, containers and Kubernetes in
+      browser playgrounds, written around diagrams that explain mechanisms.
+  - id: killercoda-home
+    product: Killercoda
+    url: https://killercoda.com/
+    siteTypes: [education]
+    chosen: 2026-12-04
+    why: >-
+      Interactive Kubernetes and Linux scenarios in a browser terminal; the
+      common practice ground for Kubernetes certifications.
+  - id: bootdev-home
+    product: Boot.dev
+    url: https://www.boot.dev/
+    siteTypes: [education]
+    chosen: 2026-12-04
+    why: >-
+      Backend and DevOps courses with in-browser exercises and a strong,
+      deliberate visual identity.
+  - id: brilliant-home
+    product: Brilliant
+    url: https://brilliant.org/
+    siteTypes: [education]
+    chosen: 2026-12-04
+    why: >-
+      Lessons built around interactive models that the learner manipulates;
+      the reference for interactive explanations.
