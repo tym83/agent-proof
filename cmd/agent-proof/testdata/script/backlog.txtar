@@ -1,0 +1,42 @@
+# backlog renders the issue body from the tools' output over the whole
+# repository, and keeps the trend from the previous body.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec agent-proof backlog --input golangci-lint=lint.json --input govulncheck=vuln.json
+stdout '\*\*3 findings in 2 rules\.\*\*'
+stdout '^\| golangci-lint \| errcheck \| 2 \|'
+stdout '<summary>govulncheck GO-2026-0001 \(1\)</summary>'
+stdout '<!-- agent-proof-backlog-state \{"history":\[\{"date":"[0-9-]+","total":3'
+stderr 'backlog: 3 findings in existing code'
+cp stdout previous.md
+
+# The next run on another day compares with the previous one.
+exec agent-proof backlog --input golangci-lint=lint-less.json --previous old.md
+stdout 'Previous run \(2026-11-01\): 5, change -4\.'
+stdout '\| golangci-lint \| errcheck \| 1 \| -1 \|'
+stdout '\| golangci-lint \| unused \| 0 \| fixed \(was 3\) \|'
+stdout 'Trend: 5 \(2026-11-01\) → 1 \('
+
+exec agent-proof backlog --input golangci-lint=empty.json
+stdout 'The backlog is empty'
+
+! exec agent-proof backlog
+stderr 'give at least one --input'
+! exec agent-proof backlog --input eslint=lint.json
+stderr '--input must be <tool>=<file>'
+
+-- lint.json --
+{"Issues":[
+{"FromLinter":"errcheck","Text":"unchecked","Pos":{"Filename":"a.go","Line":3}},
+{"FromLinter":"errcheck","Text":"unchecked","Pos":{"Filename":"b.go","Line":4}}]}
+-- lint-less.json --
+{"Issues":[{"FromLinter":"errcheck","Text":"unchecked","Pos":{"Filename":"a.go","Line":3}}]}
+-- empty.json --
+{"Issues":[]}
+-- vuln.json --
+{"finding":{"osv":"GO-2026-0001","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep","function":"F"}]}}
+-- old.md --
+old body
+<!-- agent-proof-backlog-state {"history":[{"date":"2026-11-01","total":5,"rules":{"golangci-lint errcheck":2,"golangci-lint unused":3}}]} -->

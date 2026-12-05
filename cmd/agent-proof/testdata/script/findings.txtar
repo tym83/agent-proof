@@ -1,0 +1,96 @@
+# findings splits a tool's output into new findings, on the lines the change
+# adds, and existing debt. Strict mode fails on new findings only; advisory
+# mode never fails.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+cp head.go main.go
+exec git commit -q -am head
+
+# Strict: one finding on an added line fails, the old one is debt.
+env GITHUB_STEP_SUMMARY=$WORK/summary.md
+! exec agent-proof findings --tool golangci-lint --input lint.json --base HEAD~1 --head HEAD -o github
+stdout '^::error file=main.go,line=8,title=golangci-lint errcheck::Error return value of `os.Remove` is not checked$'
+! stdout 'line=4'
+stdout '^::notice title=agent-proof golangci-lint::1 findings in existing code'
+grep '### golangci-lint: 1 new findings in this change' summary.md
+grep 'They fail the job' summary.md
+grep 'Existing code: 1 findings in 1 rules' summary.md
+
+# Text and JSON.
+! exec agent-proof findings --tool golangci-lint --input lint.json --base HEAD~1 --head HEAD
+stdout 'golangci-lint: 1 new findings; 1 in existing code.'
+stdout 'main.go:8 errcheck'
+! exec agent-proof findings --tool golangci-lint --input lint.json --base HEAD~1 --head HEAD -o json
+stdout '"new": \['
+
+# Advisory, forced: the same finding is a warning and the exit code is 0.
+exec agent-proof findings --tool golangci-lint --input lint.json --base HEAD~1 --head HEAD -o github --mode advisory
+stdout '^::warning file=main.go,line=8'
+! stdout '^::error'
+
+# Without a base (a push), everything is debt and nothing fails.
+exec agent-proof findings --tool golangci-lint --input lint.json -o text
+stdout 'golangci-lint: no new findings; 2 in existing code.'
+
+# --scope all makes every finding new.
+! exec agent-proof findings --tool golangci-lint --input lint.json --base HEAD~1 --head HEAD --scope all
+stdout '2 new findings'
+
+# Vulnerabilities: new when the base run does not have them.
+! exec agent-proof findings --tool govulncheck --input vuln-head.json --base-input vuln-base.json --base HEAD~1 --head HEAD
+stdout 'govulncheck: 1 new findings; 1 in existing code.'
+stdout 'GO-2026-0002'
+exec agent-proof findings --tool govulncheck --input vuln-head.json --base HEAD~1 --head HEAD
+stderr 'no --base-input, so the 2 govulncheck findings count as existing code'
+
+# Paths relative to -C are made relative to the repository root.
+mkdir sub
+exec agent-proof findings -C sub --tool golangci-lint --input lint-sub.json -o json
+stdout '"file": "sub/x.go"'
+
+# Mistakes are usage errors.
+! exec agent-proof findings --tool eslint --input lint.json
+stderr '--tool must be one of golangci-lint, govulncheck, osv-scanner, zizmor, vale, gitleaks'
+! exec agent-proof findings --tool golangci-lint --input broken.json
+stderr 'parse golangci-lint output'
+
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+approvers: [1]
+-- go.mod --
+module example.com/m
+
+go 1.26
+-- main.go --
+package main
+
+import "os"
+
+func main() {
+	os.Remove("a")
+}
+-- head.go --
+package main
+
+import "os"
+
+func main() {
+	os.Remove("a")
+	// added
+	os.Remove("b")
+}
+-- lint.json --
+{"Issues":[
+{"FromLinter":"errcheck","Text":"Error return value of `os.Remove` is not checked","Pos":{"Filename":"main.go","Line":6}},
+{"FromLinter":"errcheck","Text":"Error return value of `os.Remove` is not checked","Pos":{"Filename":"main.go","Line":8}}]}
+-- lint-sub.json --
+{"Issues":[{"FromLinter":"unused","Text":"x is unused","Pos":{"Filename":"x.go","Line":1}}]}
+-- broken.json --
+not json
+-- vuln-head.json --
+{"finding":{"osv":"GO-2026-0001","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep","function":"Old"},{"module":"example.com/m","package":"example.com/m","function":"main","position":{"filename":"main.go","line":6}}]}}
+{"finding":{"osv":"GO-2026-0002","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep","function":"New"},{"module":"example.com/m","package":"example.com/m","function":"main","position":{"filename":"main.go","line":8}}]}}
+-- vuln-base.json --
+{"finding":{"osv":"GO-2026-0001","trace":[{"module":"example.com/dep","version":"v1.0.0","package":"example.com/dep","function":"Old"}]}}

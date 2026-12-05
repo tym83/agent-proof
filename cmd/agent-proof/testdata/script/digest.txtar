@@ -1,0 +1,40 @@
+# digest and task start print the policy and the principles and rules that
+# apply to the task before any code is written.
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec agent-proof digest --limit 100
+stdout '^agent-proof policy: enforcement advisory \(CI reports findings and does not fail'
+stdout 'verify with `go test ./...`'
+stdout 'run `agent-proof check --local`'
+stdout '2 Code \(02-code.md\)'
+stdout '6 Security \(06-security.md\)'
+! stdout '9 Visual design'
+stdout '^Rules CI and the hooks enforce:$'
+stdout '^  AP-TEST-001 '
+stdout '^Rules reviewers judge:$'
+
+# A brief about a web page brings in the UX and visual design principles.
+exec agent-proof digest brief.md
+stdout '3 User experience \(03-ux.md\)'
+stdout '9 Visual design \(09-visual-design.md\)'
+stdout '5 Scenarios on live clusters'
+
+exec agent-proof task start brief.md
+stdout 'Started a new task'
+stdout '9 Visual design'
+stdout 'agent-proof explain <ID>'
+
+-- .agent-proof.yaml --
+apiVersion: agent-proof.dev/v1alpha1
+kind: Project
+enforcement: advisory
+languages: [go]
+approvers: [1]
+verify:
+  command: go test ./...
+-- brief.md --
+# Brief T-7: the pricing page shows the cluster sizes
+
+R1. site/pricing.html lists the presets from charts/app/values.yaml.

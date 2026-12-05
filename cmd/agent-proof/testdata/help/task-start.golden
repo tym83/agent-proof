@@ -5,8 +5,12 @@ reset the report and the block counter for a new task
 Writes a WIP report to .agent-proof/report.md built from the brief (task ID
 and title from the "# Brief <ID>: <outcome>" heading, criteria from "R<n>."
 lines), adds the report and .agent-proof/bin/ to .git/info/exclude and
-deletes the Stop hook's block counter.
+deletes the Stop hook's block counter. Then it prints the digest for the
+task: the policy, the principles that apply to the languages and paths of
+the brief, and their rules, so the agent reads them before writing code.
 
 Flags:
   -C directory
         run in this directory of the repository (default ".")
+  --limit int
+        most rules to list in each group of the digest (default "30")

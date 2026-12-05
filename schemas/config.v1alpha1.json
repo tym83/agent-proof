@@ -13,6 +13,18 @@
       "description": "strict (default): blocking findings fail the verdict and the branch ruleset is checked (AP-REPO-001). advisory: the verdict reports every finding as a warning and exits 0, and AP-REPO-001 is not evaluated. The local gate and the Stop hook behave the same in both modes. Read from the base commit; a change in either direction is an AP-GATE-002 finding.",
       "enum": ["strict", "advisory"]
     },
+    "graduation": {
+      "description": "When an advisory repository may switch to strict. agent-proof graduate reads the size of the backlog issue that the backlog workflow keeps up to date and switches enforcement to strict once the backlog is at or below maxBacklog.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxBacklog": {
+          "description": "Most findings in existing code that may remain when the repository graduates. Default 0.",
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "languages": {
       "description": "Languages of the repository. agent-proof init and the reusable workflows use them to choose defaults; checks select files by extension whatever this list says.",
       "type": "array",

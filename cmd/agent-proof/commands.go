@@ -35,6 +35,12 @@ type options struct {
 	rev, codeowner, ref                string
 	approvers                          approverList
 	webResult, personas, emitTests     string
+	tool, input, baseInput, scope      string
+	mode, previous, backlogFile        string
+	inputs                             inputList
+	local, skipTests                   bool
+	tools                              string
+	limit                              int
 }
 
 type approverList []int64
@@ -188,8 +194,100 @@ and the criteria come from it. Nothing is written.`,
 			long: `Writes a WIP report to .agent-proof/report.md built from the brief (task ID
 and title from the "# Brief <ID>: <outcome>" heading, criteria from "R<n>."
 lines), adds the report and .agent-proof/bin/ to .git/info/exclude and
-deletes the Stop hook's block counter.`,
-			flags: func(fs *flag.FlagSet, o *options) { dirFlag(fs, o) }, run: runTaskStart,
+deletes the Stop hook's block counter. Then it prints the digest for the
+task: the policy, the principles that apply to the languages and paths of
+the brief, and their rules, so the agent reads them before writing code.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				fs.IntVar(&o.limit, "limit", 30, "most rules to list in each group of the digest")
+			}, run: runTaskStart,
+		},
+		{
+			name: "digest", args: "[<brief>]", summary: "print the policy and the rules that apply to a task",
+			long: `Prints a short digest for an agent: the enforcement mode, the size limit,
+the verify command, the gate files, how to check before pushing, and the
+principles and rules that apply. They are chosen from the languages of the
+policy and, with a brief, from the paths and topics it names. The plugin's
+SessionStart hook adds the digest to the session.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				fs.IntVar(&o.limit, "limit", 12, "most rules to list in each group")
+			}, run: runDigest,
+		},
+		{
+			name: "findings", summary: "split a linter's or scanner's findings into new ones and existing debt",
+			long: `Reads the JSON output of one tool and divides its findings: a finding is new
+when it sits on a line that base..head adds, or, for vulnerability scanners,
+when the run on the base (--base-input) does not have it. Everything else is
+existing debt, which the backlog issue tracks. Without --base every finding
+is debt. --scope all makes every finding new.
+
+The mode comes from the policy as the verdict reads it (the base commit's,
+or the head's for the change that adopts agent-proof); --mode overrides it.
+Exit 1 when there are new findings in strict mode. In advisory mode the
+exit code is 0 and the new findings are warnings. With -o github it prints
+annotations and appends a summary to $GITHUB_STEP_SUMMARY.
+
+Tools: golangci-lint (--output.json.path), govulncheck (-format json),
+osv-scanner (--format json), zizmor (--format json), vale (--output JSON),
+gitleaks (--report-format json). Relative paths in the output are taken
+relative to -C.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				rangeFlags(fs, o)
+				fs.StringVar(&o.tool, "tool", "", "`name` of the tool that wrote the input")
+				fs.StringVar(&o.input, "input", "", "`file` with the tool's JSON output on the head")
+				fs.StringVar(&o.baseInput, "base-input", "", "`file` with the tool's JSON output on the base, for vulnerability scanners")
+				fs.StringVar(&o.scope, "scope", scopeDiff, "diff: new findings are those on changed lines; all: every finding is new")
+				fs.StringVar(&o.mode, "mode", modeAuto, "auto (from the policy), strict or advisory")
+			}, run: runFindings,
+		},
+		{
+			name: "backlog", summary: "render the backlog issue from the findings in existing code",
+			long: `Reads the JSON output of the tools run over the whole repository and prints
+the body of the issue "agent-proof backlog": the findings grouped by tool and
+rule with counts, the change since the previous run and the trend. The
+previous body (--previous) carries the history in a hidden block. The
+backlog workflow (backlog.yml) runs it weekly and on every push to the
+default branch and creates or edits the issue.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				fs.StringVar(&o.output, "o", "markdown", "output `format`: markdown or json")
+				fs.Var(&o.inputs, "input", "`tool=file` with a tool's JSON output; repeat for each tool")
+				fs.StringVar(&o.previous, "previous", "", "`file` with the current issue body, for the trend")
+			}, run: runBacklog,
+		},
+		{
+			name: "graduate", summary: "switch an advisory repository to strict once its backlog is small enough",
+			long: `Reads the open issue "agent-proof backlog" through gh (or --backlog) and
+compares its latest total with graduation.maxBacklog in .agent-proof.yaml
+(0 when unset). At or below the limit it rewrites enforcement: advisory to
+enforcement: strict in the working tree and prints the branch ruleset to
+apply after the change is merged. Above the limit it exits 1 and says how
+many findings remain. --check only reports.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				fs.StringVar(&o.backlogFile, "backlog", "", "read the backlog issue body from this `file` instead of through gh")
+				fs.BoolVar(&o.check, "check", false, "report whether the repository can graduate; write nothing")
+			}, run: runGraduate,
+		},
+		{
+			name: "check", summary: "run the CI linters, scanners, tests and gate on the working tree (--local)",
+			long: `With --local, runs what CI runs, on the working tree against the merge base:
+golangci-lint, govulncheck, osv-scanner, zizmor and gitleaks (each when the
+repository has something for it and the tool is installed), then go test
+-json and the verdict's code and test rules. Only findings on the lines you
+changed count, as in CI; vulnerabilities count when the base does not have
+them. Exit 1 when anything new is found, in advisory and in strict mode
+alike. Run it before pushing; hack/local-check-pod.yaml is a pod with every
+tool for running it in a cluster.`,
+			flags: func(fs *flag.FlagSet, o *options) {
+				dirFlag(fs, o)
+				fs.StringVar(&o.base, "base", "", "base `revision`; default: the merge base with the remote default branch")
+				fs.BoolVar(&o.local, "local", false, "check the working tree (required)")
+				fs.StringVar(&o.scope, "scope", scopeDiff, "diff: only findings on changed lines count; all: every finding counts")
+				fs.BoolVar(&o.skipTests, "skip-tests", false, "skip go test and the gate")
+				fs.StringVar(&o.tools, "tools", "", "comma-separated `tools` to run; default: every one that applies")
+			}, run: runCheck,
 		},
 		{
 			name: "persona check", args: "<dir>", summary: "validate persona walkthrough reports and list the findings that count (U-15, U-16)",
@@ -493,7 +591,16 @@ func runTaskStart(ctx context.Context, e env, o *options, args []string) (int, e
 	if err != nil {
 		return 0, err
 	}
-	fmt.Fprintf(e.stdout, "Started a new task: report at %s, block counter reset.\n", path)
+	fmt.Fprintf(e.stdout, "Started a new task: report at %s, block counter reset.\n\n", path)
+	data, err := os.ReadFile(args[0])
+	if err != nil {
+		return 0, usagef("read brief: %v", err)
+	}
+	text, err := digest(ctx, o.dir, rules.Task{Text: string(data), Paths: rules.PathsIn(string(data))}, o.limit)
+	if err != nil {
+		return 0, err
+	}
+	fmt.Fprint(e.stdout, text)
 	return exitClean, nil
 }
 
@@ -600,6 +707,7 @@ func runConfig(ctx context.Context, e env, o *options, args []string) (int, erro
 	}
 	values := []value{
 		{"enforcement", p.Enforcement(), from(cfg.Enforcement != "")},
+		{"graduation.maxBacklog", cfg.MaxBacklog(), from(cfg.Graduation.MaxBacklog != nil)},
 		{"languages", cfg.Languages, from(len(cfg.Languages) > 0)},
 		{"approvers", cfg.Approvers, from(len(cfg.Approvers) > 0)},
 		{"verify.command", cfg.Verify.Command, from(cfg.Verify.Command != "")},

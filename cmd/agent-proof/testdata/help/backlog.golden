@@ -1,0 +1,20 @@
+Usage: agent-proof backlog [flags]
+
+render the backlog issue from the findings in existing code
+
+Reads the JSON output of the tools run over the whole repository and prints
+the body of the issue "agent-proof backlog": the findings grouped by tool and
+rule with counts, the change since the previous run and the trend. The
+previous body (--previous) carries the history in a hidden block. The
+backlog workflow (backlog.yml) runs it weekly and on every push to the
+default branch and creates or edits the issue.
+
+Flags:
+  -C directory
+        run in this directory of the repository (default ".")
+  --input tool=file
+        tool=file with a tool's JSON output; repeat for each tool
+  -o format
+        output format: markdown or json (default "markdown")
+  --previous file
+        file with the current issue body, for the trend
