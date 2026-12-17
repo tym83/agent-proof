@@ -24,7 +24,7 @@
 #   jobs:
 #     backlog:
 #       permissions: {contents: read, issues: write}
-#       uses: tym83/agent-proof/.github/workflows/backlog.yml@<sha> # v0.4.0
+#       uses: tym83/agent-proof/.github/workflows/backlog.yml@<sha> # v0.5.0
 #
 # The job never fails on findings; it fails only when a tool or the GitHub
 # API cannot be used.
@@ -37,7 +37,7 @@ on:
         description: agent-proof release whose CLI and Go lint config are used.
         type: string
         required: false
-        default: "0.4.0"
+        default: "0.5.0"
       lint-config:
         description: >-
           Path to a golangci-lint config in the repository. Empty: the
@@ -108,7 +108,7 @@ jobs:
             cp -R configs "$dir/configs"
           else
             if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "::error title=agent-proof::input 'version' must be a release version such as 0.4.0, got '$VERSION'"
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.5.0, got '$VERSION'"
               exit 2
             fi
             for asset in "agent-proof_${VERSION}_linux_amd64" "agent-proof-configs_${VERSION}.tar.gz"; do
