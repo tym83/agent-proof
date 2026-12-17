@@ -44,7 +44,7 @@ deps:
   check:
     mayDependOn: [approval, diff, evidence, golang, typescript, actions, kube, policy, report]
   engine:
-    mayDependOn: [approval, check, diff, evidence, golang, policy, report]
+    mayDependOn: [approval, check, diff, evidence, golang, typescript, policy, report]
   evidence:
     mayDependOn: [golang, policy, report, schema]
   golang:

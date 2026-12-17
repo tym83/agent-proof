@@ -7,7 +7,7 @@ The framework grew out of two months of daily work with Claude Code and Codex on
 ## What is in the repository
 
 - `cmd/agent-proof`: the CLI that evaluates the rules, writes `evidence.json`, annotations and the job summary, and works as a fast local gate for the Stop hook.
-- `.github/workflows/`: reusable workflows. `acceptance.yml` gives the verdict, `go.yml` lints and tests Go and runs the base revision of new tests, `security.yml` runs zizmor, gitleaks, govulncheck and osv-scanner, `prose.yml` runs Vale on English documents, and `ts-site.yml` runs the site check in the Playwright container.
+- `.github/workflows/`: reusable workflows. `acceptance.yml` gives the verdict, `go.yml` lints and tests Go and runs the base revision of new tests, `vitest.yml` does the same for Vitest tests, `security.yml` runs zizmor, gitleaks, govulncheck and osv-scanner, `prose.yml` runs Vale on English documents, and `ts-site.yml` runs the site check in the Playwright container.
 - `plugin/`: a Claude Code plugin. It adds a PreToolUse guard against edits to gate files and bypass commands, a Stop hook that checks a `DONE` claim before the agent stops, skills for the acceptance report, design docs and role review, and eight reviewer agents.
 - `runners/web/`: the site check, a Playwright kit that checks every route of a website for accessibility, phone layout, console errors, unfinished content and visual design: layout defects fail the check, design conventions are reported as signals.
 - `runners/art-director/`: the advisory art-director judgement, which compares screenshots of a page with recognised products of its kind, axis by axis, in both orders and several runs.
@@ -32,8 +32,8 @@ The plugin gives the same feedback earlier, on the agent's own machine, so that 
 Install the CLI from a release and check its provenance:
 
 ```bash
-gh release download v0.4.0 --repo tym83/agent-proof --pattern 'agent-proof_0.4.0_darwin_arm64'
-gh attestation verify agent-proof_0.4.0_darwin_arm64 --repo tym83/agent-proof
+gh release download v0.5.0 --repo tym83/agent-proof --pattern 'agent-proof_0.5.0_darwin_arm64'
+gh attestation verify agent-proof_0.5.0_darwin_arm64 --repo tym83/agent-proof
 ```
 
 In the repository you want to protect, run `agent-proof init`. It writes `.agent-proof.yaml`, a caller workflow and CODEOWNERS lines for the gate files, and prints the repository ruleset to apply. That ruleset makes `agent-proof / verdict` a required check, requires code-owner review for gate files and dismisses stale approvals. Until the ruleset exists, every verdict reports `AP-REPO-001`.
@@ -76,7 +76,7 @@ Persona walkthroughs ([runners/persona](runners/persona/README.md)) find what su
 
 ## Status
 
-Version 0.4 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for later versions. Since 0.3 the verdict can run in advisory mode. Version 0.4 judges pull requests only by the findings they introduce, keeps the backlog issue for the rest, switches a repository to strict mode with `agent-proof graduate` and checks a change locally with `agent-proof check --local`.
+Version 0.4 covers Go repositories, GitHub Actions, English prose and websites. For websites it runs the site check, the visual design checks with the art director, and persona walkthroughs in a real browser. Evals in real Claude Code sessions show the plugin stopping an agent that skips a test and claims DONE. The scenario runner for live clusters, dependency checks and checks for Helm charts are planned for later versions. Since 0.3 the verdict can run in advisory mode. Version 0.4 judges pull requests only by the findings they introduce, keeps the backlog issue for the rest, switches a repository to strict mode with `agent-proof graduate` and checks a change locally with `agent-proof check --local`. Version 0.5 reads Vitest json reports as well as `go test -json`, so a bug fix in a TypeScript project must also bring a test that fails on the base code and passes with the fix.
 
 ## License
 

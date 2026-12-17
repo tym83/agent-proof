@@ -27,7 +27,8 @@ import (
 type options struct {
 	dir, output                        string
 	base, head                         string
-	testJSON, baseTestJSON, coverage   string
+	coverage                           string
+	testJSON, baseTestJSON, baseTests  inputList
 	reportFile, evidence, repo, apiURL string
 	pr                                 int
 	fix, check, force, noReport        bool
@@ -80,8 +81,9 @@ func rangeFlags(fs *flag.FlagSet, o *options) {
 }
 
 func testFlags(fs *flag.FlagSet, o *options) {
-	fs.StringVar(&o.testJSON, "test-json", "", "`file` with the go test -json output of the head, produced by the verdict job")
-	fs.StringVar(&o.baseTestJSON, "base-test-json", "", "`file` with the go test -json output of the new tests run against the base code")
+	fs.Var(&o.testJSON, "test-json", "`file` with the test run of the head: go test -json output or a Vitest json report; repeat for several files")
+	fs.Var(&o.baseTestJSON, "base-test-json", "`file` with the run of the new tests against the base code, in the same formats; repeat for several files")
+	fs.Var(&o.baseTests, "base-test-list", "`file` with vitest list --json output for the changed test files at the base, so new Vitest tests are told from existing ones; repeatable")
 	fs.BoolVar(&o.fix, "fix", false, "treat the change as a bug fix, so new tests must fail on the base code (AP-TEST-006)")
 }
 
@@ -168,7 +170,7 @@ for the hook.`,
 		familyCommand("size", "changed lines over the limit (AP-SIZE-001)", nil),
 		familyCommand("report", "validate the acceptance report against the schema and the evidence (AP-REPORT)", func(fs *flag.FlagSet, o *options) {
 			reportFlags(fs, o)
-			fs.StringVar(&o.testJSON, "test-json", "", "`file` with the go test -json output of the head, to compare test totals")
+			fs.Var(&o.testJSON, "test-json", "`file` with the test run of the head (go test -json or a Vitest json report), to compare test totals; repeatable")
 		}),
 		{
 			name: "report push", summary: "publish .agent-proof/report.md to the pull request body",
@@ -361,7 +363,7 @@ func engineOptions(e env, o *options, command string, families []string) (engine
 	v, c := buildVersion()
 	opts := engine.Options{
 		Command: command, Dir: o.dir, Base: o.base, Head: o.head, Families: families,
-		TestJSON: o.testJSON, BaseTestJSON: o.baseTestJSON, Coverage: o.coverage, BugFix: o.fix,
+		TestJSON: o.testJSON, BaseTestJSON: o.baseTestJSON, BaseTestList: o.baseTests, Coverage: o.coverage, BugFix: o.fix,
 		ReportFile: o.reportFile, LocalReport: o.reportFile == "" && o.pr == 0 && !o.noReport, NoReport: o.noReport,
 		Repo: o.repo, PR: o.pr, Now: time.Now(), Version: v, Commit: c,
 	}

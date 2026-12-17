@@ -6,6 +6,7 @@
 package engine
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,7 @@ import (
 	"github.com/tym83/agent-proof/internal/evidence"
 	"github.com/tym83/agent-proof/internal/finding"
 	"github.com/tym83/agent-proof/internal/lang/golang"
+	"github.com/tym83/agent-proof/internal/lang/typescript"
 	"github.com/tym83/agent-proof/internal/policy"
 	"github.com/tym83/agent-proof/internal/report"
 )
@@ -48,8 +50,14 @@ type Options struct {
 	// Families limits the run to rule families; nil runs every rule.
 	Families []string
 
-	TestJSON     string
-	BaseTestJSON string
+	// TestJSON and BaseTestJSON are test runs of the head and of the new
+	// tests against the base code: `go test -json` output or Vitest json
+	// reports. Several files (shards, or Go and Vitest) form one run.
+	TestJSON     []string
+	BaseTestJSON []string
+	// BaseTestList is `vitest list --json` output for the changed test
+	// files at the base, which tells new Vitest tests from existing ones.
+	BaseTestList []string
 	Coverage     string
 	// BugFix forces AP-TEST-006; it is also set by a pull request title of
 	// the form "fix: ..." or "fix(scope): ...".
@@ -437,29 +445,112 @@ func loadReport(ctx context.Context, repo *diff.Repo, opts Options, pr *approval
 }
 
 func loadRuns(opts Options, in *check.Input) error {
+	paths := repoPaths(in)
 	var err error
-	if opts.TestJSON != "" {
-		if in.HeadRun, err = readRun(opts.TestJSON); err != nil {
+	if len(opts.TestJSON) > 0 {
+		if in.HeadRun, err = readRuns(opts.TestJSON, paths); err != nil {
 			return err
 		}
 	}
-	if opts.BaseTestJSON != "" {
-		if in.BaseRun, err = readRun(opts.BaseTestJSON); err != nil {
+	if len(opts.BaseTestJSON) > 0 {
+		if in.BaseRun, err = readRuns(opts.BaseTestJSON, paths); err != nil {
+			return err
+		}
+	}
+	if len(opts.BaseTestList) > 0 {
+		if in.BaseTests, err = readBaseTests(opts.BaseTestList, paths); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func readRun(path string) (*golang.TestRun, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("read test run: %w", err)
+// readBaseTests reads `vitest list --json` output into test names per file.
+func readBaseTests(files []string, paths map[string]bool) (map[string]map[string]bool, error) {
+	out := map[string]map[string]bool{}
+	for _, p := range files {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("read base test list: %w", err)
+		}
+		listed, err := typescript.ReadVitestList(data)
+		if err != nil {
+			return nil, fmt.Errorf("read base test list %s: %w", p, err)
+		}
+		for _, t := range listed {
+			f := relativePath(t.File, paths)
+			if out[f] == nil {
+				out[f] = map[string]bool{}
+			}
+			out[f][t.Name] = true
+		}
 	}
-	defer f.Close()
-	run, err := golang.ReadTestRun(f)
-	if err != nil {
-		return nil, fmt.Errorf("read test run %s: %w", path, err)
+	return out, nil
+}
+
+// repoPaths returns every file of the base and the head, to map the absolute
+// paths that Vitest reports to paths in the repository.
+func repoPaths(in *check.Input) map[string]bool {
+	out := map[string]bool{}
+	for _, rev := range []*check.Revision{in.Base, in.Head} {
+		if rev == nil {
+			continue
+		}
+		for _, p := range rev.Paths() {
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// relativePath maps a path that a test runner reported, absolute in the
+// checkout of the CI job or in a worktree of the base, to the longest suffix
+// that names a file of the repository. A path that matches no file is
+// returned with slashes normalised, so its tests still count as a run.
+func relativePath(p string, paths map[string]bool) string {
+	p = strings.TrimPrefix(strings.ReplaceAll(p, "\\", "/"), "file://")
+	rest := strings.TrimLeft(p, "/")
+	for rest != "" {
+		if paths[rest] {
+			return rest
+		}
+		_, after, ok := strings.Cut(rest, "/")
+		if !ok {
+			break
+		}
+		rest = after
+	}
+	return p
+}
+
+func readRuns(files []string, paths map[string]bool) (*golang.TestRun, error) {
+	run := golang.NewTestRun()
+	for _, p := range files {
+		data, err := os.ReadFile(p)
+		if err != nil {
+			return nil, fmt.Errorf("read test run: %w", err)
+		}
+		vitest, ok, err := typescript.ReadVitestReport(data)
+		if err != nil {
+			return nil, fmt.Errorf("read test run %s: %w", p, err)
+		}
+		if !ok {
+			if err := run.ReadEvents(bytes.NewReader(data)); err != nil {
+				return nil, fmt.Errorf("read test run %s: %w", p, err)
+			}
+			continue
+		}
+		for _, f := range vitest {
+			file := relativePath(f.Path, paths)
+			for _, t := range f.Tests {
+				run.Record(file, t.Name, t.Outcome, t.Output)
+			}
+			pkgOutcome := typescript.Pass
+			if f.Failed {
+				pkgOutcome = typescript.Fail
+			}
+			run.Record(file, "", pkgOutcome, f.Message)
+		}
 	}
 	return run, nil
 }

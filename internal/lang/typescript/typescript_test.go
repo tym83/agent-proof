@@ -44,3 +44,51 @@ func TestSuppressionProblem(t *testing.T) {
 		}
 	}
 }
+
+func TestReadVitestReport(t *testing.T) {
+	t.Parallel()
+	rep := `{"numTotalTests":3,"testResults":[{"name":"/w/web/tests/a.test.ts","status":"failed","message":"",
+"assertionResults":[
+ {"ancestorTitles":["outer","inner"],"title":"case 2","fullName":"outer inner case 2","status":"failed","failureMessages":["AssertionError: expected 2 to be 1"]},
+ {"ancestorTitles":["outer"],"title":"skipped","status":"skipped","failureMessages":[]},
+ {"ancestorTitles":[],"title":"top","status":"passed","failureMessages":[]}]},
+{"name":"/w/web/tests/b.test.ts","status":"failed","message":"it is not defined","assertionResults":[]}]}`
+	files, ok, err := typescript.ReadVitestReport([]byte(rep))
+	if err != nil || !ok {
+		t.Fatalf("ReadVitestReport: ok=%v err=%v", ok, err)
+	}
+	want := []typescript.VitestFile{
+		{Path: "/w/web/tests/a.test.ts", Failed: true, Tests: []typescript.VitestTest{
+			{Name: "outer > inner > case 2", Outcome: typescript.Fail, Output: "AssertionError: expected 2 to be 1"},
+			{Name: "outer > skipped", Outcome: typescript.Skip},
+			{Name: "top", Outcome: typescript.Pass},
+		}},
+		{Path: "/w/web/tests/b.test.ts", Failed: true, Message: "it is not defined"},
+	}
+	if d := cmp.Diff(want, files); d != "" {
+		t.Errorf("files (-want +got):\n%s", d)
+	}
+	for _, other := range []string{
+		`{"Action":"run","Package":"example.com/m","Test":"TestA"}` + "\n" + `{"Action":"pass","Package":"example.com/m","Test":"TestA"}`,
+		`{"Action":"pass","Package":"example.com/m"}`,
+		"",
+	} {
+		if _, ok, err := typescript.ReadVitestReport([]byte(other)); ok || err != nil {
+			t.Errorf("ReadVitestReport(%q) = ok %v, err %v; want not a Vitest report", other, ok, err)
+		}
+	}
+}
+
+func TestReadVitestList(t *testing.T) {
+	t.Parallel()
+	got, err := typescript.ReadVitestList([]byte(`[{"name":"outer > inner > case 1","file":"/w/web/tests/a.test.ts","location":{"line":5,"column":20}}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := cmp.Diff([]typescript.ListedTest{{Name: "outer > inner > case 1", File: "/w/web/tests/a.test.ts"}}, got); d != "" {
+		t.Errorf("list (-want +got):\n%s", d)
+	}
+	if _, err := typescript.ReadVitestList([]byte(`[{"name":"x"}]`)); err == nil {
+		t.Error("an entry without a file must be an error")
+	}
+}

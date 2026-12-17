@@ -487,7 +487,7 @@ rules:
     title: A test written for a criterion fails before the change
     section: 4
     layer: ci
-    check: go workflow base run of new criterion tests; agent-proof verdict reads the result
+    check: go and vitest workflows run new criterion tests on the base code; agent-proof verdict reads the result
     status: measured
     incident: research/04 Synthesis rule 4 and research/07 S1 rule 20
     evals: []
@@ -505,7 +505,7 @@ rules:
     title: A failing test fails the run, whatever the exit code
     section: 4
     layer: ci
-    check: agent-proof verdict (test2json events from the verdict job's own run)
+    check: agent-proof verdict (test2json events or Vitest json reports from the test jobs of the same run)
     status: measured
     incident: docs/design/review-0001/RESOLUTION.md group A
     evals: []
