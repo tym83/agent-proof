@@ -27,7 +27,10 @@ type fixture struct {
 	headFiles map[string]string
 	// headRun and baseRun are test2json output; empty means not given.
 	headRun, baseRun string
-	bugFix           bool
+	// baseList is `vitest list --json` output at the base; empty means not
+	// given.
+	baseList string
+	bugFix   bool
 	// report returns the report text for the head commit; nil means none.
 	report func(head string) string
 	github *fakeGitHub
@@ -172,10 +175,13 @@ func judge(t *testing.T, fx fixture) (*engine.Outcome, string) {
 		return p
 	}
 	if fx.headRun != "" {
-		opts.TestJSON = write("head.json", fx.headRun)
+		opts.TestJSON = []string{write("head.json", fx.headRun)}
 	}
 	if fx.baseRun != "" {
-		opts.BaseTestJSON = write("base.json", fx.baseRun)
+		opts.BaseTestJSON = []string{write("base.json", fx.baseRun)}
+	}
+	if fx.baseList != "" {
+		opts.BaseTestList = []string{write("base-tests.json", fx.baseList)}
 	}
 	body := ""
 	if fx.report != nil {

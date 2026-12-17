@@ -454,11 +454,73 @@ func failBefore(in *Input) ([]finding.Finding, error) {
 		f.Fix = "write the test against the existing API so it compiles on base and fails there at run time"
 		out = append(out, f)
 	}
+	ts, err := newVitestTests(in)
+	if err != nil {
+		return nil, err
+	}
+	for _, t := range ts {
+		found = true
+		var msg string
+		switch outcome := in.BaseRun.Outcome(t.file, t.name); {
+		case outcome == golang.Fail:
+			continue
+		case outcome == golang.Pass:
+			msg = "new test " + t.name + " passes on the base code, so it does not reproduce the bug"
+		case outcome == golang.Skip:
+			msg = "new test " + t.name + " was skipped on the base code"
+		case in.BaseRun.BuildFailed(t.file):
+			msg = "new test " + t.name + " fails on the base code only because its file does not load there"
+		default:
+			msg = "new test " + t.name + " was not run against the base code"
+		}
+		f := newFinding("AP-TEST-006", t.file, 0, t.name, t.file+" > "+t.name, msg)
+		f.Test = t.name
+		f.Fix = "write the test against the existing API so it loads on base and fails there at run time"
+		out = append(out, f)
+	}
 	if !found {
 		f := newFinding("AP-TEST-006", "", 0, "", "no new test", "bug fix without a new test that reproduces the bug")
 		f.Fix = "add a test that fails on the base code and passes with the fix"
 		out = append(out, f)
 	}
+	return out, nil
+}
+
+type vitestTest struct{ file, name string }
+
+// newVitestTests returns the Vitest tests of the head run that sit in test
+// files the change added or modified and that the base did not have. A test
+// counts as existing when `vitest list` at the base reported it in the same
+// file or in the file it was renamed from.
+func newVitestTests(in *Input) ([]vitestTest, error) {
+	if in.HeadRun == nil {
+		return nil, nil
+	}
+	var out []vitestTest
+	for _, c := range in.Changes {
+		if c.Status == diff.Deleted || !typescript.IsTestFile(c.Path) {
+			continue
+		}
+		names := in.HeadRun.Tests(c.Path)
+		if len(names) == 0 {
+			continue
+		}
+		if in.BaseTests == nil {
+			return nil, errors.New("the task is a bug fix, the head run has Vitest tests in changed files and no list of the base tests was given (--base-test-list)")
+		}
+		for _, n := range names {
+			if in.BaseTests[c.Path][n] || c.OldPath != "" && in.BaseTests[c.OldPath][n] {
+				continue
+			}
+			out = append(out, vitestTest{file: c.Path, name: n})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].file != out[j].file {
+			return out[i].file < out[j].file
+		}
+		return out[i].name < out[j].name
+	})
 	return out, nil
 }
 

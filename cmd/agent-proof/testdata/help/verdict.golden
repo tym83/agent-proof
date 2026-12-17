@@ -26,7 +26,9 @@ Flags:
   --base revision
         base revision; default: the merge base with the remote default branch
   --base-test-json file
-        file with the go test -json output of the new tests run against the base code
+        file with the run of the new tests against the base code, in the same formats; repeat for several files
+  --base-test-list file
+        file with vitest list --json output for the changed test files at the base, so new Vitest tests are told from existing ones; repeatable
   --coverage file
         go test -coverprofile file of the head run, for diff coverage in the evidence
   --evidence file
@@ -46,4 +48,4 @@ Flags:
   --report file
         read the acceptance report from this file; default: the pull request body with --pr, else .agent-proof/report.md
   --test-json file
-        file with the go test -json output of the head, produced by the verdict job
+        file with the test run of the head: go test -json output or a Vitest json report; repeat for several files

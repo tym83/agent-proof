@@ -52,6 +52,11 @@ type Input struct {
 	HeadRun *golang.TestRun
 	// BaseRun is the run of the new tests against the base code.
 	BaseRun *golang.TestRun
+	// BaseTests lists, per test file, the Vitest tests that exist at the
+	// base (from `vitest list`); nil when no list was given. Vitest tests
+	// have no syntax tree here, so this list is what tells a new test from
+	// an existing one.
+	BaseTests map[string]map[string]bool
 	// BugFix is true when the task is a bug fix, so AP-TEST-006 applies.
 	BugFix bool
 

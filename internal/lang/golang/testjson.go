@@ -61,14 +61,28 @@ type TestResult struct {
 // itself always arrives inside Output events, so a skipped line cannot forge
 // a result.
 func ReadTestRun(r io.Reader) (*TestRun, error) {
-	run := &TestRun{
+	run := NewTestRun()
+	if err := run.ReadEvents(r); err != nil {
+		return nil, err
+	}
+	return run, nil
+}
+
+// NewTestRun returns an empty run, to be filled by ReadEvents or Record.
+func NewTestRun() *TestRun {
+	return &TestRun{
 		outcomes:    map[string]string{},
 		started:     map[string]bool{},
 		packages:    map[string]string{},
 		buildFailed: map[string]bool{},
 		output:      map[string][]string{},
 	}
-	sc := bufio.NewScanner(r)
+}
+
+// ReadEvents adds the test2json events of r to the run, so the outputs of
+// several test jobs (shards, or Go and Vitest) are judged as one run.
+func (r *TestRun) ReadEvents(src io.Reader) error {
+	sc := bufio.NewScanner(src)
 	sc.Buffer(make([]byte, 1024*1024), 64*1024*1024)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
@@ -77,15 +91,50 @@ func ReadTestRun(r io.Reader) (*TestRun, error) {
 		}
 		var ev event
 		if err := json.Unmarshal([]byte(line), &ev); err != nil || ev.Action == "" {
-			run.Ignored++
+			r.Ignored++
 			continue
 		}
-		run.add(ev)
+		r.add(ev)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("read test2json output: %w", err)
+		return fmt.Errorf("read test2json output: %w", err)
 	}
-	return run, nil
+	return nil
+}
+
+// Record adds the result of a run that is not test2json, such as Vitest:
+// pkg names the unit the tests belong to (for Vitest, the test file path),
+// outcome is pass, fail or skip. An empty test records the outcome of the
+// unit itself; a failed unit without tests counts as a build failure, which
+// is how a test file that does not load is reported.
+func (r *TestRun) Record(pkg, test, outcome, output string) {
+	if output != "" {
+		for line := range strings.SplitSeq(strings.TrimRight(output, "\n"), "\n") {
+			r.add(event{Action: "output", Package: pkg, Test: test, Output: line + "\n"})
+		}
+	}
+	r.add(event{Action: outcome, Package: pkg, Test: test})
+}
+
+// Tests returns the names of the tests the run reported for pkg, sorted.
+func (r *TestRun) Tests(pkg string) []string {
+	set := map[string]bool{}
+	for k := range r.outcomes {
+		if p, t, _ := strings.Cut(k, "\x00"); p == pkg && t != "" {
+			set[t] = true
+		}
+	}
+	for k := range r.started {
+		if p, t, _ := strings.Cut(k, "\x00"); p == pkg && t != "" {
+			set[t] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for t := range set {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (r *TestRun) add(ev event) {

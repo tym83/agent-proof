@@ -302,7 +302,7 @@ func localGate(ctx context.Context, e env, o *options, rng *engine.Range, sub st
 		return 0, err
 	}
 	opts.Dir, opts.Base, opts.Worktree = rng.Root, rng.BaseCommit, true
-	opts.TestJSON, opts.NoReport, opts.LocalReport, opts.GitHub = f.Name(), true, false, nil
+	opts.TestJSON, opts.NoReport, opts.LocalReport, opts.GitHub = []string{f.Name()}, true, false, nil
 	out, err := engine.Run(ctx, opts)
 	if err != nil {
 		return 0, err
