@@ -254,7 +254,7 @@ jobs:
         env:
           CONFIG: ${{ steps.config.outputs.path }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           # Every issue is collected (no per-linter caps), so the debt count
           # is complete; agent-proof findings decides what is new.
           golangci-lint run --config="$CONFIG" \
@@ -346,7 +346,7 @@ jobs:
         env:
           TEST_COMMAND: ${{ inputs.test-command }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           out="$RUNNER_TEMP/agent-proof-go-tests"
           mkdir -p "$out"
           # Coverage is collected through GOFLAGS so that any test command
@@ -545,7 +545,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           WORKDIR: ${{ inputs.working-directory }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck="$(go env GOPATH)/bin/govulncheck"
           if ! "$govulncheck" -format json ./... > "$RUNNER_TEMP/vuln.json"; then
