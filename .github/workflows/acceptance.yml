@@ -28,6 +28,8 @@
 #
 # A Vitest project calls vitest.yml instead of go.yml (or next to it) and
 # passes its artifact prefix as vitest-tests; see the example in vitest.yml.
+# A Python project calls pytest.yml the same way and passes pytest-tests; see
+# the example in pytest.yml. The three inputs can be combined.
 name: agent-proof acceptance
 
 on:
@@ -40,7 +42,7 @@ on:
           gate file, so changing it needs the owner's approval.
         type: string
         required: false
-        default: "0.5.0"
+        default: "0.6.0"
       go-tests:
         description: >-
           Name of the artifact uploaded by go.yml in the same run (head.json,
@@ -57,6 +59,16 @@ on:
           pull request). When set, every shard and the base results must
           exist: the verdict fails with exit code 3 otherwise. Can be combined
           with go-tests.
+        type: string
+        required: false
+        default: ""
+      pytest-tests:
+        description: >-
+          Prefix of the artifacts uploaded by pytest.yml in the same run
+          (head.xml; base.xml and base-tests.txt for a pull request). When
+          set, the head report and the base results must exist: the verdict
+          fails with exit code 3 otherwise. Can be combined with go-tests and
+          vitest-tests.
         type: string
         required: false
         default: ""
@@ -136,6 +148,14 @@ jobs:
           merge-multiple: true
           path: ${{ runner.temp }}/vitest-tests
 
+      - name: Download test results from pytest.yml
+        if: ${{ inputs.pytest-tests != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ${{ inputs.pytest-tests }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/pytest-tests
+
       - name: Run the verdict
         env:
           GH_TOKEN: ${{ github.token }}
@@ -144,6 +164,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           GO_TESTS: ${{ inputs.go-tests }}
           VITEST_TESTS: ${{ inputs.vitest-tests }}
+          PYTEST_TESTS: ${{ inputs.pytest-tests }}
         run: |
           set -uo pipefail
           args=(verdict --base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER"
@@ -193,6 +214,23 @@ jobs:
                 fi
               done
               args+=(--base-test-json "$results/base.json" --base-test-list "$results/base-tests.json")
+            fi
+          fi
+          if [ -n "$PYTEST_TESTS" ]; then
+            results="$RUNNER_TEMP/pytest-tests"
+            if [ ! -s "$results/head.xml" ]; then
+              echo "::error title=agent-proof::the pytest job did not produce head.xml; the verdict cannot judge test results"
+              exit 3
+            fi
+            args+=(--test-json "$results/head.xml")
+            if [ -n "$BASE_SHA" ]; then
+              for f in base.xml base-tests.txt; do
+                if [ ! -f "$results/$f" ]; then
+                  echo "::error title=agent-proof::the pytest base job did not produce $f"
+                  exit 3
+                fi
+              done
+              args+=(--base-test-json "$results/base.xml" --base-test-list "$results/base-tests.txt")
             fi
           fi
           "$RUNNER_TEMP/agent-proof/agent-proof" "${args[@]}"

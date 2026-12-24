@@ -1,0 +1,352 @@
+# Reusable workflow: pytest runs that agent-proof judges, next to a
+# repository's own CI. It never replaces that CI. It is the Python
+# counterpart of vitest.yml and of the test job in go.yml. pytest also runs
+# stdlib unittest tests, so a repository whose tests are unittest.TestCase
+# classes uses it as well.
+#
+# Jobs:
+#   mode   reads the enforcement mode as go.yml does
+#   head   runs the whole suite on the head and writes a JUnit XML report,
+#          head.xml (AP-TEST-008)
+#   base   for a pull request: lists the tests of the changed test files at
+#          the merge base (base-tests.txt, from `pytest --collect-only`), then
+#          runs the head versions of those test files against the base code
+#          (base.xml). Only the changed test files run there (AP-TEST-006)
+#
+# Both files are uploaded as artifacts whose names start with `test-artifact`;
+# acceptance.yml downloads them through its `pytest-tests` input:
+#
+#   jobs:
+#     pytest:
+#       permissions: {contents: read}
+#       uses: tym83/agent-proof/.github/workflows/pytest.yml@<sha> # v0.6.0
+#       with:
+#         install-command: python -m pip install -r requirements.txt pytest
+#     verdict:
+#       needs: [pytest]
+#       if: ${{ always() }}   # a skipped required check counts as passed
+#       permissions: {contents: read, pull-requests: read, actions: read}
+#       uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.6.0
+#       with:
+#         pytest-tests: agent-proof-pytest
+#
+# Test files are test_*.py and *_test.py anywhere and test*.py under a tests/
+# or test/ directory. A test is new when `pytest --collect-only` at the base
+# does not report it in the same file. The base run brings the pull request's
+# test files, conftest.py files and test data (testdata, fixtures and data
+# directories under a tests/ or test/ directory, and testdata and fixtures
+# directories anywhere) into the base tree and nothing else, so a new test
+# that needs a new helper module fails to load there and counts as not
+# reproducing the bug, as a Go test that does not compile on base does.
+# conftest.py files come along because pytest fixtures live there and a new
+# test often needs a new fixture.
+#
+# Reports: JUnit XML with `-o junit_family=xunit1`, which records the file of
+# each test. `--continue-on-collection-errors` keeps one test file that does
+# not import from stopping the whole run; the verdict reads its collection
+# error as "the file does not load". The base list is `pytest --collect-only
+# --verbosity=-1` output: one node id per line, whatever -q or -v the
+# repository's addopts set.
+#
+# Advisory mode: a failing head run is a warning and the job passes; strict
+# mode fails the job. The verdict judges the results either way.
+name: agent-proof pytest
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory pytest runs in (the one with pyproject.toml, pytest.ini or the tests), relative to the repository root.
+        type: string
+        required: false
+        default: "."
+      python-version:
+        description: Python version for actions/setup-python. Ignored when python-version-file is set.
+        type: string
+        required: false
+        default: "3.12"
+      python-version-file:
+        description: File that sets the Python version (.python-version, pyproject.toml), relative to the repository root.
+        type: string
+        required: false
+        default: ""
+      install-command:
+        description: >-
+          Command that installs pytest and the dependencies, run in the
+          working directory, for example
+          `python -m pip install -r requirements.txt pytest`.
+        type: string
+        required: false
+        default: python -m pip install pytest
+      pytest:
+        description: >-
+          Command that starts pytest, run in the working directory. The
+          workflow appends its own report, collection and file arguments.
+        type: string
+        required: false
+        default: python -m pytest
+      test-path:
+        description: >-
+          Paths the head run collects, relative to the working directory,
+          separated by spaces. Empty: pytest's own default (testpaths from
+          the config, else the working directory).
+        type: string
+        required: false
+        default: ""
+      test-artifact:
+        description: Prefix of the names of the artifacts with the results; pass the same value to acceptance.yml as pytest-tests.
+        type: string
+        required: false
+        default: agent-proof-pytest
+      enforcement:
+        description: >-
+          strict or advisory. Empty reads the mode from .agent-proof.yaml as
+          the verdict does.
+        type: string
+        required: false
+        default: ""
+
+permissions: {}
+
+jobs:
+  mode:
+    name: mode
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      advisory: ${{ steps.mode.outputs.advisory }}
+    steps:
+      - name: Read the enforcement mode
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          ENFORCEMENT: ${{ inputs.enforcement }}
+        run: |
+          set -euo pipefail
+          # read_mode <rev>: prints the mode of the policy at rev; exit 1 when
+          # the revision has no policy, 3 when the API cannot be read.
+          read_mode() {
+            local err="$RUNNER_TEMP/mode.err" body
+            if body=$(gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/.agent-proof.yaml?ref=$1" 2> "$err"); then
+              m=$(printf '%s\n' "$body" | sed -nE "s/^enforcement:[[:space:]]*[\"']?([a-z]+).*/\1/p" | head -n1)
+              echo "${m:-strict}"
+              return 0
+            fi
+            grep -q 'HTTP 404' "$err" && return 1
+            cat "$err" >&2
+            return 3
+          }
+          rc=0
+          case "$ENFORCEMENT" in
+            strict|advisory) mode=$ENFORCEMENT; from="the enforcement input" ;;
+            "")
+              from="the base commit's policy"
+              if [ -n "$BASE_SHA" ]; then mode=$(read_mode "$BASE_SHA") || rc=$?; else rc=1; fi
+              if [ "$rc" -eq 1 ]; then
+                from="the policy of the head, which adopts agent-proof"
+                rc=0; mode=$(read_mode "$HEAD_SHA") || rc=$?
+              fi
+              if [ "$rc" -eq 1 ]; then rc=0; mode=strict; from="the built-in default; no policy"; fi
+              [ "$rc" -eq 0 ] || exit 3
+              ;;
+            *) echo "::error title=agent-proof::input 'enforcement' must be strict, advisory or empty, got '$ENFORCEMENT'"; exit 2 ;;
+          esac
+          echo "Enforcement: $mode, from $from."
+          if [ "$mode" = advisory ]; then echo "advisory=true" >> "$GITHUB_OUTPUT"; else echo "advisory=false" >> "$GITHUB_OUTPUT"; fi
+
+  head:
+    name: head
+    needs: [mode]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version-file == '' && inputs.python-version || '' }}
+          python-version-file: ${{ inputs.python-version-file }}
+
+      - name: Install dependencies
+        env:
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+        run: bash -euo pipefail -c "$INSTALL_COMMAND"
+
+      - name: Run the tests (head.xml)
+        id: head
+        env:
+          PYTEST: ${{ inputs.pytest }}
+          TEST_PATH: ${{ inputs.test-path }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/agent-proof-pytest"
+          mkdir -p "$out"
+          file="$out/head.xml"
+          # shellcheck disable=SC2086 # the pytest and test-path inputs are command lines
+          $PYTEST --continue-on-collection-errors -o junit_family=xunit1 --junitxml="$file" $TEST_PATH
+          rc=$?
+          echo "exit=$rc" >> "$GITHUB_OUTPUT"
+          echo "pytest exit code: $rc"
+          if [ ! -s "$file" ]; then
+            echo "::error title=agent-proof::pytest wrote no JUnit XML report; the verdict cannot judge the head run"
+            exit 3
+          fi
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.test-artifact }}-head
+          path: ${{ runner.temp }}/agent-proof-pytest/head.xml
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Fail on a failing test run
+        env:
+          RC: ${{ steps.head.outputs.exit }}
+          ADVISORY: ${{ needs.mode.outputs.advisory }}
+        run: |
+          if [ "$RC" != "0" ]; then
+            if [ "$ADVISORY" = true ]; then
+              echo "::warning title=agent-proof::pytest exited with $RC (advisory mode: the job does not fail; the verdict reports the failing tests)"
+              exit 0
+            fi
+            echo "::error title=agent-proof::pytest exited with $RC"
+            exit 1
+          fi
+
+  base:
+    name: base
+    needs: [mode]
+    if: ${{ github.event.pull_request.base.sha != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the changed test files
+        id: changed
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKDIR: ${{ inputs.working-directory }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/agent-proof-pytest"
+          mkdir -p "$out"
+          merge_base=$(git merge-base "$BASE_SHA" "$HEAD_SHA")
+          echo "merge-base=$merge_base" >> "$GITHUB_OUTPUT"
+          # The same patterns as python.IsTestFile in the CLI.
+          test_file='(^|/)(test_[^/]*|[^/]*_test)\.py$|(^|/)tests?/(.*/)?test[^/]*\.py$'
+          # head.txt: changed test files at head; base.txt: the same files at
+          # the base (old names of renamed files), relative to the working
+          # directory.
+          : > "$out/head.txt"; : > "$out/base.txt"
+          git -C "$WORKDIR" diff --relative --name-status -M --diff-filter=AMR "$merge_base" "$HEAD_SHA" |
+            while IFS=$'\t' read -r status a b; do
+              case "$status" in
+                A|M) old=$a; new=$a ;;
+                R*) old=$a; new=$b ;;
+                *) continue ;;
+              esac
+              [[ "$new" =~ $test_file ]] || continue
+              echo "$new" >> "$out/head.txt"
+              if [ "$status" != A ]; then echo "$old" >> "$out/base.txt"; fi
+            done
+          echo "Changed test files:"; cat "$out/head.txt"
+          if [ -s "$out/head.txt" ]; then echo "any=true" >> "$GITHUB_OUTPUT"; else echo "any=false" >> "$GITHUB_OUTPUT"; fi
+          # Empty results for a pull request without test changes, so the
+          # verdict knows the base was judged.
+          echo '<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"></testsuites>' > "$out/base.xml"
+          : > "$out/base-tests.txt"
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: ${{ steps.changed.outputs.any == 'true' }}
+        with:
+          python-version: ${{ inputs.python-version-file == '' && inputs.python-version || '' }}
+          python-version-file: ${{ inputs.python-version-file }}
+
+      - name: List the tests of the base and run the changed test files against the base code
+        if: ${{ steps.changed.outputs.any == 'true' }}
+        env:
+          MERGE_BASE: ${{ steps.changed.outputs.merge-base }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKDIR: ${{ inputs.working-directory }}
+          INSTALL_COMMAND: ${{ inputs.install-command }}
+          PYTEST: ${{ inputs.pytest }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/agent-proof-pytest"
+          tree="$RUNNER_TEMP/agent-proof-base-tree"
+          git worktree add --detach "$tree" "$MERGE_BASE"
+          wd="$tree/$WORKDIR"
+          (cd "$wd" && bash -euo pipefail -c "$INSTALL_COMMAND")
+          mapfile -t base_files < "$out/base.txt"
+          mapfile -t head_files < "$out/head.txt"
+          rm -f "$out/base.xml"
+          if [ "${#base_files[@]}" -gt 0 ]; then
+            # Exit codes: 0 listed, 1 a file did not import (its tests are
+            # then not listed, so they count as new), 5 no tests. Anything
+            # else is a usage or internal error.
+            rc=0
+            # shellcheck disable=SC2086 # the pytest input is a command line
+            (cd "$wd" && $PYTEST --collect-only --verbosity=-1 --continue-on-collection-errors "${base_files[@]}") > "$out/base-tests.txt" || rc=$?
+            case "$rc" in
+              0|1|5) ;;
+              *)
+                cat "$out/base-tests.txt"
+                echo "::error title=agent-proof::pytest --collect-only failed on the base (exit $rc); the verdict cannot tell new tests from existing ones"
+                exit 3
+                ;;
+            esac
+          fi
+          # Bring the pull request's test files, conftest.py files and test
+          # data into the base tree, so the new tests run against the code
+          # they are meant to fix.
+          prefix=$(git -C "$WORKDIR" rev-parse --show-prefix)
+          git -C "$WORKDIR" diff --relative --name-only --diff-filter=AMR "$MERGE_BASE" "$HEAD_SHA" |
+            sed -nE '\#(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$|(^|/)tests?/(.*/)?test[^/]*\.py$|(^|/)tests?/(.*/)?(testdata|fixtures|data)/|(^|/)(testdata|fixtures)/#p' |
+            while IFS= read -r f; do
+              mkdir -p "$wd/$(dirname "$f")"
+              git show "$HEAD_SHA:$prefix$f" > "$wd/$f"
+            done
+          echo "base run: ${head_files[*]}"
+          # A failing run is the expected result for a reproducing test; the
+          # verdict classifies it from the report.
+          # shellcheck disable=SC2086 # the pytest input is a command line
+          (cd "$wd" && $PYTEST --continue-on-collection-errors -o junit_family=xunit1 --junitxml="$out/base.xml" "${head_files[@]}") ||
+            echo "base run failed (expected for a reproducing test)"
+          if ! grep -q '<testsuite' "$out/base.xml" 2> /dev/null; then
+            echo "::error title=agent-proof::pytest wrote no JUnit XML report for the base run"
+            exit 3
+          fi
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.test-artifact }}-base
+          path: |
+            ${{ runner.temp }}/agent-proof-pytest/base.xml
+            ${{ runner.temp }}/agent-proof-pytest/base-tests.txt
+          if-no-files-found: error
+          retention-days: 30

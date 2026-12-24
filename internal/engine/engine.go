@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/tym83/agent-proof/internal/evidence"
 	"github.com/tym83/agent-proof/internal/finding"
 	"github.com/tym83/agent-proof/internal/lang/golang"
+	"github.com/tym83/agent-proof/internal/lang/python"
 	"github.com/tym83/agent-proof/internal/lang/typescript"
 	"github.com/tym83/agent-proof/internal/policy"
 	"github.com/tym83/agent-proof/internal/report"
@@ -51,12 +53,14 @@ type Options struct {
 	Families []string
 
 	// TestJSON and BaseTestJSON are test runs of the head and of the new
-	// tests against the base code: `go test -json` output or Vitest json
-	// reports. Several files (shards, or Go and Vitest) form one run.
+	// tests against the base code: `go test -json` output, Vitest json
+	// reports or pytest JUnit XML reports. Several files (shards, or Go,
+	// Vitest and pytest) form one run.
 	TestJSON     []string
 	BaseTestJSON []string
-	// BaseTestList is `vitest list --json` output for the changed test
-	// files at the base, which tells new Vitest tests from existing ones.
+	// BaseTestList is `vitest list --json` or `pytest --collect-only -q`
+	// output for the changed test files at the base, which tells new Vitest
+	// and pytest tests from existing ones.
 	BaseTestList []string
 	Coverage     string
 	// BugFix forces AP-TEST-006; it is also set by a pull request title of
@@ -465,24 +469,38 @@ func loadRuns(opts Options, in *check.Input) error {
 	return nil
 }
 
-// readBaseTests reads `vitest list --json` output into test names per file.
+// readBaseTests reads `vitest list --json` or `pytest --collect-only -q`
+// output into test names per file. A Vitest list is a JSON array; anything
+// else is read as pytest output.
 func readBaseTests(files []string, paths map[string]bool) (map[string]map[string]bool, error) {
 	out := map[string]map[string]bool{}
+	add := func(file, name string) {
+		if out[file] == nil {
+			out[file] = map[string]bool{}
+		}
+		out[file][name] = true
+	}
 	for _, p := range files {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return nil, fmt.Errorf("read base test list: %w", err)
+		}
+		if t := bytes.TrimSpace(data); len(t) > 0 && t[0] != '[' {
+			listed, err := python.ReadCollectOnly(data)
+			if err != nil {
+				return nil, fmt.Errorf("read base test list %s: %w", p, err)
+			}
+			for _, t := range listed {
+				add(pythonPath(t.File, paths), t.Name)
+			}
+			continue
 		}
 		listed, err := typescript.ReadVitestList(data)
 		if err != nil {
 			return nil, fmt.Errorf("read base test list %s: %w", p, err)
 		}
 		for _, t := range listed {
-			f := relativePath(t.File, paths)
-			if out[f] == nil {
-				out[f] = map[string]bool{}
-			}
-			out[f][t.Name] = true
+			add(relativePath(t.File, paths), t.Name)
 		}
 	}
 	return out, nil
@@ -523,12 +541,49 @@ func relativePath(p string, paths map[string]bool) string {
 	return p
 }
 
+// pythonPath maps a path that pytest reported, relative to its rootdir, to a
+// file of the repository. pytest's rootdir is the directory of its config
+// file or of the tests, which may be a subdirectory of the repository, so a
+// path that does not name a file is matched by its ending, if exactly one
+// file of the repository ends with it. A path that matches nothing is
+// returned as relativePath returns it.
+func pythonPath(p string, paths map[string]bool) string {
+	if r, ok := resolvePython(p, paths); ok {
+		return r
+	}
+	return relativePath(p, paths)
+}
+
+func resolvePython(p string, paths map[string]bool) (string, bool) {
+	q := relativePath(p, paths)
+	if paths[q] {
+		return q, true
+	}
+	q = strings.TrimPrefix(path.Clean(q), "./")
+	match := ""
+	for f := range paths {
+		if strings.HasSuffix(f, "/"+q) {
+			if match != "" {
+				return "", false
+			}
+			match = f
+		}
+	}
+	return match, match != ""
+}
+
 func readRuns(files []string, paths map[string]bool) (*golang.TestRun, error) {
 	run := golang.NewTestRun()
 	for _, p := range files {
 		data, err := os.ReadFile(p)
 		if err != nil {
 			return nil, fmt.Errorf("read test run: %w", err)
+		}
+		if python.IsJUnit(data) {
+			if err := recordJUnit(run, data, paths); err != nil {
+				return nil, fmt.Errorf("read test run %s: %w", p, err)
+			}
+			continue
 		}
 		vitest, ok, err := typescript.ReadVitestReport(data)
 		if err != nil {
@@ -540,19 +595,54 @@ func readRuns(files []string, paths map[string]bool) (*golang.TestRun, error) {
 			}
 			continue
 		}
-		for _, f := range vitest {
-			file := relativePath(f.Path, paths)
-			for _, t := range f.Tests {
-				run.Record(file, t.Name, t.Outcome, t.Output)
-			}
-			pkgOutcome := typescript.Pass
-			if f.Failed {
-				pkgOutcome = typescript.Fail
-			}
-			run.Record(file, "", pkgOutcome, f.Message)
-		}
+		recordVitest(run, vitest, paths)
 	}
 	return run, nil
+}
+
+// recordVitest adds the files of a Vitest json report to the run, keyed by
+// the test file.
+func recordVitest(run *golang.TestRun, files []typescript.VitestFile, paths map[string]bool) {
+	for _, f := range files {
+		file := relativePath(f.Path, paths)
+		for _, t := range f.Tests {
+			run.Record(file, t.Name, t.Outcome, t.Output)
+		}
+		pkgOutcome := typescript.Pass
+		if f.Failed {
+			pkgOutcome = typescript.Fail
+		}
+		run.Record(file, "", pkgOutcome, f.Message)
+	}
+}
+
+// recordJUnit adds a pytest JUnit XML report to the run, keyed by the test
+// file as a Vitest report is. A file with a collection error and no tests
+// is recorded as a failed unit without tests, which the run treats as a
+// build failure: the file does not load.
+func recordJUnit(run *golang.TestRun, data []byte, paths map[string]bool) error {
+	resolve := func(p string) string {
+		r, _ := resolvePython(p, paths)
+		return r
+	}
+	files, err := python.ReadJUnit(data, resolve)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		for _, t := range f.Tests {
+			run.Record(f.Path, t.Name, t.Outcome, t.Output)
+		}
+		unit := python.Pass
+		switch {
+		case f.Failed:
+			unit = python.Fail
+		case f.Skipped && len(f.Tests) == 0:
+			unit = python.Skip
+		}
+		run.Record(f.Path, "", unit, f.Message)
+	}
+	return nil
 }
 
 // ruleState records which rules ran.

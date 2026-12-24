@@ -1,0 +1,5 @@
+tests/test_calc.py::TestCalc::test_add_type
+tests/test_calc.py::TestCalc::test_neg
+tests/test_calc.py::test_neg_zero
+
+3 tests collected in 0.00s

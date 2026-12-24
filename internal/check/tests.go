@@ -11,6 +11,7 @@ import (
 	"github.com/tym83/agent-proof/internal/diff"
 	"github.com/tym83/agent-proof/internal/finding"
 	"github.com/tym83/agent-proof/internal/lang/golang"
+	"github.com/tym83/agent-proof/internal/lang/python"
 	"github.com/tym83/agent-proof/internal/lang/typescript"
 	"github.com/tym83/agent-proof/internal/policy"
 )
@@ -454,7 +455,7 @@ func failBefore(in *Input) ([]finding.Finding, error) {
 		f.Fix = "write the test against the existing API so it compiles on base and fails there at run time"
 		out = append(out, f)
 	}
-	ts, err := newVitestTests(in)
+	ts, err := newListedTests(in)
 	if err != nil {
 		return nil, err
 	}
@@ -473,7 +474,7 @@ func failBefore(in *Input) ([]finding.Finding, error) {
 		default:
 			msg = "new test " + t.name + " was not run against the base code"
 		}
-		f := newFinding("AP-TEST-006", t.file, 0, t.name, t.file+" > "+t.name, msg)
+		f := newFinding("AP-TEST-006", t.file, 0, t.name, t.key(), msg)
 		f.Test = t.name
 		f.Fix = "write the test against the existing API so it loads on base and fails there at run time"
 		out = append(out, f)
@@ -486,34 +487,38 @@ func failBefore(in *Input) ([]finding.Finding, error) {
 	return out, nil
 }
 
-type vitestTest struct{ file, name string }
+// listedTest is a test known only from a test runner's report and from the
+// list of the base tests (Vitest or pytest), not from a syntax tree.
+type listedTest struct {
+	file, name string
+	python     bool
+}
 
-// newVitestTests returns the Vitest tests of the head run that sit in test
-// files the change added or modified and that the base did not have. A test
-// counts as existing when `vitest list` at the base reported it in the same
-// file or in the file it was renamed from.
-func newVitestTests(in *Input) ([]vitestTest, error) {
+// key names the test in a finding: a pytest node id for Python, the file
+// and the full name for Vitest.
+func (t listedTest) key() string {
+	if t.python {
+		return t.file + python.NameSeparator + t.name
+	}
+	return t.file + " > " + t.name
+}
+
+// newListedTests returns the Vitest and pytest tests of the head run that sit
+// in test files the change added or modified and that the base did not
+// have. A test counts as existing when the base list (`vitest list` or
+// `pytest --collect-only`) reported it in the same file or in the file it
+// was renamed from.
+func newListedTests(in *Input) ([]listedTest, error) {
 	if in.HeadRun == nil {
 		return nil, nil
 	}
-	var out []vitestTest
+	var out []listedTest
 	for _, c := range in.Changes {
-		if c.Status == diff.Deleted || !typescript.IsTestFile(c.Path) {
-			continue
+		ts, err := newListedTestsIn(in, c)
+		if err != nil {
+			return nil, err
 		}
-		names := in.HeadRun.Tests(c.Path)
-		if len(names) == 0 {
-			continue
-		}
-		if in.BaseTests == nil {
-			return nil, errors.New("the task is a bug fix, the head run has Vitest tests in changed files and no list of the base tests was given (--base-test-list)")
-		}
-		for _, n := range names {
-			if in.BaseTests[c.Path][n] || c.OldPath != "" && in.BaseTests[c.OldPath][n] {
-				continue
-			}
-			out = append(out, vitestTest{file: c.Path, name: n})
-		}
+		out = append(out, ts...)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].file != out[j].file {
@@ -521,6 +526,37 @@ func newVitestTests(in *Input) ([]vitestTest, error) {
 		}
 		return out[i].name < out[j].name
 	})
+	return out, nil
+}
+
+// newListedTestsIn returns the new tests of one changed Vitest or pytest test
+// file.
+func newListedTestsIn(in *Input, c diff.Change) ([]listedTest, error) {
+	if c.Status == diff.Deleted {
+		return nil, nil
+	}
+	isPython := python.IsTestFile(c.Path)
+	if !isPython && !typescript.IsTestFile(c.Path) {
+		return nil, nil
+	}
+	names := in.HeadRun.Tests(c.Path)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if in.BaseTests == nil {
+		runner := "Vitest"
+		if isPython {
+			runner = "pytest"
+		}
+		return nil, errors.New("the task is a bug fix, the head run has " + runner + " tests in changed files and no list of the base tests was given (--base-test-list)")
+	}
+	var out []listedTest
+	for _, n := range names {
+		if in.BaseTests[c.Path][n] || c.OldPath != "" && in.BaseTests[c.OldPath][n] {
+			continue
+		}
+		out = append(out, listedTest{file: c.Path, name: n, python: isPython})
+	}
 	return out, nil
 }
 

@@ -18,7 +18,7 @@
 #   jobs:
 #     vitest:
 #       permissions: {contents: read}
-#       uses: tym83/agent-proof/.github/workflows/vitest.yml@<sha> # v0.5.0
+#       uses: tym83/agent-proof/.github/workflows/vitest.yml@<sha> # v0.6.0
 #       with:
 #         working-directory: web
 #         shards: 2
@@ -26,7 +26,7 @@
 #       needs: [vitest]
 #       if: ${{ always() }}   # a skipped required check counts as passed
 #       permissions: {contents: read, pull-requests: read, actions: read}
-#       uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.5.0
+#       uses: tym83/agent-proof/.github/workflows/acceptance.yml@<sha> # v0.6.0
 #       with:
 #         vitest-tests: agent-proof-vitest
 #
