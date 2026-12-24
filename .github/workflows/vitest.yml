@@ -193,7 +193,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           out="$RUNNER_TEMP/agent-proof-vitest"
           mkdir -p "$out"
           file="$out/head-$SHARD-of-$SHARDS.json"

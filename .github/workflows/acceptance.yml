@@ -145,7 +145,7 @@ jobs:
           GO_TESTS: ${{ inputs.go-tests }}
           VITEST_TESTS: ${{ inputs.vitest-tests }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           args=(verdict --base "$BASE_SHA" --head "$HEAD_SHA" --pr "$PR_NUMBER"
                 --evidence "$RUNNER_TEMP/evidence.json" -o github)
           if [ -n "$GO_TESTS" ]; then

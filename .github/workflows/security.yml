@@ -235,7 +235,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           ADVISORY: ${{ needs.mode.outputs.advisory }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           GOTOOLCHAIN=auto go install github.com/zricethezav/gitleaks/v8@v8.30.1
           gitleaks="$(go env GOPATH)/bin/gitleaks"
           if [ -n "$BASE_SHA" ]; then
@@ -311,7 +311,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           GOTOOLCHAIN=auto go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck="$(go env GOPATH)/bin/govulncheck"
           if ! "$govulncheck" -format json ./... > "$RUNNER_TEMP/vuln.json"; then
@@ -402,7 +402,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           GOTOOLCHAIN=auto go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
           osv="$(go env GOPATH)/bin/osv-scanner"
           # scan <dir> <out>: 0 clean, 1 vulnerabilities, 128 no lockfiles.

@@ -258,7 +258,7 @@ jobs:
           AGENT_PROOF_BASE_URL: ${{ inputs.base-url }}
           ADVISORY: ${{ needs.mode.outputs.advisory }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           if [ ! -f "$GITHUB_WORKSPACE/site/$CONFIG" ]; then
             echo "::error title=agent-proof::config '$CONFIG' does not exist in the repository"
             exit 2

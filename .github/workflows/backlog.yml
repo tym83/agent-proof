@@ -136,7 +136,7 @@ jobs:
           LINT_CONFIG: ${{ inputs.lint-config }}
           OSV: ${{ inputs.osv-scanner }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail # the runner sets -e; this step reads exit codes itself
           out="$RUNNER_TEMP/backlog"
           mkdir -p "$out"
           inputs=()
