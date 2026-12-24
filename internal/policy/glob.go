@@ -11,7 +11,8 @@ import (
 //   - a pattern without a slash matches the file name at any depth
 //     ("Makefile", "*.golden");
 //   - a pattern with a slash is anchored at the repository root, and a
-//     leading slash is optional ("/hack/e2e/**" equals "hack/e2e/**");
+//     leading slash is optional ("/hack/e2e/**" equals "hack/e2e/**"), except
+//     before a single name, which it anchors ("/Makefile" is the root's);
 //   - "**" matches zero or more directories; a trailing slash means
 //     "everything below" ("test/" equals "test/**");
 //   - other segments use path.Match syntax (*, ?, [...]).
@@ -29,7 +30,7 @@ func CompileGlob(pattern string) (Glob, error) {
 	if strings.HasSuffix(p, "/") {
 		p += "**"
 	}
-	if !strings.Contains(strings.TrimPrefix(p, "/"), "/") {
+	if !strings.Contains(p, "/") {
 		p = "**/" + p
 	}
 	p = strings.TrimPrefix(p, "/")
