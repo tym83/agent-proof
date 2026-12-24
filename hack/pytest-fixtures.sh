@@ -80,7 +80,7 @@ for dir in "$data"/src/*/; do
     case "$rc" in 0|1|5) ;; *) echo "$scenario: collect-only failed with $rc" >&2; exit 1 ;; esac
   fi
   git -C "$repo/$workdir" diff --relative --name-only --diff-filter=AMR "$base" "$head" |
-    { grep -E "$carried" || true; } |
+    sed -nE "\\#$carried#p" |
     while IFS= read -r f; do
       mkdir -p "$tree/$workdir/$(dirname "$f")"
       git -C "$repo" show "$head:$workdir/$f" > "$tree/$workdir/$f"

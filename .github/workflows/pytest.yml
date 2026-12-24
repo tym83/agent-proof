@@ -324,7 +324,7 @@ jobs:
           # they are meant to fix.
           prefix=$(git -C "$WORKDIR" rev-parse --show-prefix)
           git -C "$WORKDIR" diff --relative --name-only --diff-filter=AMR "$MERGE_BASE" "$HEAD_SHA" |
-            { grep -E '(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$|(^|/)tests?/(.*/)?test[^/]*\.py$|(^|/)tests?/(.*/)?(testdata|fixtures|data)/|(^|/)(testdata|fixtures)/' || true; } |
+            sed -nE '\#(^|/)(test_[^/]*|[^/]*_test|conftest)\.py$|(^|/)tests?/(.*/)?test[^/]*\.py$|(^|/)tests?/(.*/)?(testdata|fixtures|data)/|(^|/)(testdata|fixtures)/#p' |
             while IFS= read -r f; do
               mkdir -p "$wd/$(dirname "$f")"
               git show "$HEAD_SHA:$prefix$f" > "$wd/$f"
