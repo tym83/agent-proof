@@ -491,6 +491,31 @@ export function installVisualLib(deviations: PageDeviation[]): void {
   const scrollTop = () => window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
 
   // V-03: something covers an interactive element or the target of an in-page link.
+  // shownPart is the part of an element's box that its scrolling and clipping
+  // ancestors let through: the label of a link in a collapsed sidebar goes on
+  // under the page, out of sight, and the link is still not covered.
+  const shownPart = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    const box = { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+    let position = getComputedStyle(el).position;
+    for (let a = el.parentElement; a && a !== document.body && a !== document.documentElement && position !== 'fixed'; a = a.parentElement) {
+      const cs = getComputedStyle(a);
+      // A box with position: absolute is clipped by its positioned ancestors only.
+      if (position === 'absolute' && cs.position === 'static') continue;
+      position = cs.position;
+      const c = a.getBoundingClientRect();
+      if (cs.overflowX !== 'visible') {
+        box.left = Math.max(box.left, c.left);
+        box.right = Math.min(box.right, c.right);
+      }
+      if (cs.overflowY !== 'visible') {
+        box.top = Math.max(box.top, c.top);
+        box.bottom = Math.min(box.bottom, c.bottom);
+      }
+    }
+    return box;
+  };
+
   const covered = (): Out => {
     const o = newOut();
     const els = Array.from(document.querySelectorAll(INTERACTIVE + ', [tabindex]:not([tabindex="-1"])'))
@@ -501,9 +526,10 @@ export function installVisualLib(deviations: PageDeviation[]): void {
       const r0 = el.getBoundingClientRect();
       if (r0.width < 4 || r0.height < 4) continue;
       el.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
-      const r = el.getBoundingClientRect();
-      const x = r.left + r.width / 2;
-      const y = r.top + r.height / 2;
+      const r = shownPart(el);
+      if (r.right - r.left < 4 || r.bottom - r.top < 4) continue;
+      const x = (r.left + r.right) / 2;
+      const y = (r.top + r.bottom) / 2;
       if (x < 0 || y < 0 || x >= vw() || y >= vh()) continue;
       const hit = document.elementFromPoint(x, y);
       if (!hit || hit === el || el.contains(hit) || hit.contains(el)) continue;
