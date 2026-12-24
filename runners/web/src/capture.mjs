@@ -56,6 +56,20 @@ if (o.references) {
   targets = [{ id: o.name, url: o.url }];
 }
 
+// A cookie banner covers part of the first screen on most product sites, and
+// the judge would compare the banner instead of the design. The banner is
+// removed from the page without answering it, so no consent is given.
+async function hideCookieBanners(page) {
+  await page.evaluate(() => {
+    for (const id of ['CybotCookiebotDialog', 'onetrust-consent-sdk', 'onetrust-banner-sdk']) document.getElementById(id)?.remove();
+    for (const el of document.querySelectorAll('body *')) {
+      const { position } = getComputedStyle(el);
+      if ((position === 'fixed' || position === 'sticky') && /cookie/i.test(el.textContent ?? '') && el.getBoundingClientRect().height < 600) el.remove();
+    }
+  });
+  await page.waitForTimeout(300);
+}
+
 mkdirSync(o.out, { recursive: true });
 const browser = await chromium.launch();
 const captured = [];
@@ -69,6 +83,7 @@ for (const t of targets) {
       await page.goto(t.url, { waitUntil: 'load', timeout: 60_000 });
       await page.waitForLoadState('networkidle', { timeout: 15_000 }).catch(() => undefined);
       await page.waitForTimeout(1000);
+      await hideCookieBanners(page);
       const file = join(o.out, `${t.id}-${width}.png`);
       await page.screenshot({ path: file, animations: 'disabled' });
       await page.screenshot({ path: join(o.out, `${t.id}-${width}-full.png`), fullPage: true, animations: 'disabled' });

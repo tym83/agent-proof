@@ -15,6 +15,9 @@
 #   visual-clean.yaml        every test passes with no signal at all
 #   visual-refused.yaml      a deviation against a defect is refused
 #
+# It also runs src/capture.mjs on cookie-banner.html: the screenshot for the
+# art director must not show the cookie banner.
+#
 # Needs node_modules (npm ci), Chromium (npx playwright install chromium) and jq.
 # Usage: runners/web/test/fixtures-test.sh [output-dir]
 set -euo pipefail
@@ -140,6 +143,27 @@ rc=$(run visual-refused)
 [[ "$rc" -ne 0 ]] || fail "visual-refused: kit exited 0, want a configuration error"
 grep -q 'V-01 is a defect and cannot be declared as a deviation' "$out/visual-refused.log" ||
   fail "visual-refused: the log does not explain why the deviation is refused"
+
+# capture.mjs removes a cookie banner before the screenshot. The banner of the
+# fixture is solid red at the bottom of the first screen, so a red pixel there
+# means the banner was captured.
+node "$kit/src/capture.mjs" --out "$out/capture" --url "http://127.0.0.1:$port/cookie-banner.html" --name cookie-banner --widths 1280 > "$out/capture.log" 2>&1 ||
+  fail "capture: capture.mjs exited non-zero; see $out/capture.log"
+pixel=$(cd "$kit" && node -e '
+  const { chromium } = require("@playwright/test");
+  (async () => {
+    const b = await chromium.launch();
+    const p = await b.newPage();
+    const png = require("node:fs").readFileSync(process.argv[1]).toString("base64");
+    const rgb = await p.evaluate(async (src) => {
+      const img = new Image(); img.src = src; await img.decode();
+      const c = document.createElement("canvas"); c.width = img.width; c.height = img.height;
+      const g = c.getContext("2d"); g.drawImage(img, 0, 0);
+      return Array.from(g.getImageData(640, 760, 1, 1).data.slice(0, 3)).join(",");
+    }, "data:image/png;base64," + png);
+    console.log(rgb); await b.close();
+  })();' "$out/capture/cookie-banner-1280.png" 2>> "$out/capture.log") || pixel=missing
+[[ "$pixel" == "255,255,255" ]] || fail "capture: the cookie banner is in the screenshot (pixel at 640,760 is $pixel, want 255,255,255)"
 
 if [[ "$failures" -gt 0 ]]; then
   echo "$failures fixture check(s) failed; reports in $out"
