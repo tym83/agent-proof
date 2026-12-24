@@ -25,10 +25,11 @@ import (
 type fixture struct {
 	baseFiles map[string]string
 	headFiles map[string]string
-	// headRun and baseRun are test2json output; empty means not given.
+	// headRun and baseRun are test runs (test2json output, a Vitest json
+	// report or a pytest JUnit XML report); empty means not given.
 	headRun, baseRun string
-	// baseList is `vitest list --json` output at the base; empty means not
-	// given.
+	// baseList is `vitest list --json` or `pytest --collect-only` output at
+	// the base; empty means not given.
 	baseList string
 	bugFix   bool
 	// report returns the report text for the head commit; nil means none.

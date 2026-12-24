@@ -22,4 +22,4 @@ Flags:
   --report file
         read the acceptance report from this file; default: the pull request body with --pr, else .agent-proof/report.md
   --test-json file
-        file with the test run of the head (go test -json or a Vitest json report), to compare test totals; repeatable
+        file with the test run of the head (go test -json, a Vitest json report or a pytest JUnit XML report), to compare test totals; repeatable

@@ -27,6 +27,7 @@ components:
   finding: {in: internal/finding}
   golang: {in: internal/lang/golang}
   typescript: {in: internal/lang/typescript}
+  python: {in: internal/lang/python}
   actions: {in: internal/lang/actions}
   kube: {in: internal/lang/kube}
   persona: {in: internal/persona}
@@ -42,9 +43,9 @@ deps:
   main:
     mayDependOn: [root, adopt, approval, check, engine, evidence, persona, policy, report, rules]
   check:
-    mayDependOn: [approval, diff, evidence, golang, typescript, actions, kube, policy, report]
+    mayDependOn: [approval, diff, evidence, golang, typescript, python, actions, kube, policy, report]
   engine:
-    mayDependOn: [approval, check, diff, evidence, golang, typescript, policy, report]
+    mayDependOn: [approval, check, diff, evidence, golang, typescript, python, policy, report]
   evidence:
     mayDependOn: [golang, policy, report, schema]
   golang:

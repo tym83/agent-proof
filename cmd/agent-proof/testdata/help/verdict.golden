@@ -28,7 +28,7 @@ Flags:
   --base-test-json file
         file with the run of the new tests against the base code, in the same formats; repeat for several files
   --base-test-list file
-        file with vitest list --json output for the changed test files at the base, so new Vitest tests are told from existing ones; repeatable
+        file with vitest list --json or pytest --collect-only -q output for the changed test files at the base, so new Vitest and pytest tests are told from existing ones; repeatable
   --coverage file
         go test -coverprofile file of the head run, for diff coverage in the evidence
   --evidence file
@@ -48,4 +48,4 @@ Flags:
   --report file
         read the acceptance report from this file; default: the pull request body with --pr, else .agent-proof/report.md
   --test-json file
-        file with the test run of the head: go test -json output or a Vitest json report; repeat for several files
+        file with the test run of the head: go test -json output, a Vitest json report or a pytest JUnit XML report; repeat for several files

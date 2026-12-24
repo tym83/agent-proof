@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="4" failures="2" skipped="3" tests="15" time="0.039" timestamp="2026-12-24T20:15:37.666979+00:00" hostname="dev"><testcase classname="" name="tests.test_broken" file="tests/test_broken.py" time="0.000"><error message="collection failure">ImportError while importing test module '/tmp/tmp.YsSKGVYjph/edge/tests/test_broken.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_broken.py:1: in &lt;module&gt;
+    from app.missing import nothing
+E   ModuleNotFoundError: No module named 'app.missing'</error></testcase><testcase classname="" name="tests.test_modskip" file="tests/test_modskip.py" time="0.000"><skipped message="collection skipped">('/tmp/tmp.YsSKGVYjph/edge/tests/test_modskip.py', 3, 'Skipped: whole module')</skipped></testcase><testcase classname="tests.sub.nested_test" name="test_nested" file="tests/sub/nested_test.py" line="0" time="0.000" /><testcase classname="tests.test_edge.TestAdd" name="test_add" file="tests/test_edge.py" line="9" time="0.000"><failure message="AssertionError: -1 != 3">self = &lt;test_edge.TestAdd testMethod=test_add&gt;
+
+    def test_add(self):
+&gt;       self.assertEqual(add(1, 2), 3)
+E       AssertionError: -1 != 3
+
+tests/test_edge.py:11: AssertionError</failure></testcase><testcase classname="tests.test_edge.TestAdd" name="test_inherited" file="tests/base_cases.py" line="3" time="0.000" /><testcase classname="tests.test_edge.TestAdd" name="test_skipped" file="tests/test_edge.py" line="15" time="0.000"><skipped type="pytest.skip" message="not yet">/tmp/tmp.YsSKGVYjph/edge/tests/test_edge.py:16: not yet</skipped></testcase><testcase classname="tests.test_edge.TestAdd" name="test_zero" file="tests/test_edge.py" line="12" time="0.000" /><testcase classname="tests.test_edge.TestOuter.TestInner" name="test_deep" file="tests/test_edge.py" line="22" time="0.000" /><testcase classname="tests.test_edge" name="test_param[1-1]" file="tests/test_edge.py" line="26" time="0.000" /><testcase classname="tests.test_edge" name="test_param[2-x y]" file="tests/test_edge.py" line="26" time="0.000" /><testcase classname="tests.test_edge" name="test_xfail" file="tests/test_edge.py" line="31" time="0.000"><skipped type="pytest.xfail" message="" /></testcase><testcase classname="tests.test_edge" name="test_xpass_strict" file="tests/test_edge.py" line="36" time="0.000"><failure message="[XPASS(strict)] ">[XPASS(strict)] </failure></testcase><testcase classname="tests.test_edge" name="test_setup_error" file="tests/test_edge.py" line="46" time="0.000"><error message="failed on setup with &quot;RuntimeError: setup failed&quot;">@pytest.fixture
+    def broken_setup():
+&gt;       raise RuntimeError("setup failed")
+E       RuntimeError: setup failed
+
+tests/test_edge.py:44: RuntimeError</error></testcase><testcase classname="tests.test_edge" name="test_teardown_error" file="tests/test_edge.py" line="56" time="0.000"><error message="failed on teardown with &quot;RuntimeError: teardown failed&quot;">@pytest.fixture
+    def broken_teardown():
+        yield
+&gt;       raise RuntimeError("teardown failed")
+E       RuntimeError: teardown failed
+
+tests/test_edge.py:54: RuntimeError</error></testcase><testcase classname="tests.test_edge.TestClassSetup" name="test_a" file="tests/test_edge.py" line="65" time="0.000"><error message="failed on setup with &quot;RuntimeError: setUpClass failed&quot;">cls = &lt;class 'test_edge.TestClassSetup'&gt;
+
+    @classmethod
+    def setUpClass(cls):
+&gt;       raise RuntimeError("setUpClass failed")
+E       RuntimeError: setUpClass failed
+
+tests/test_edge.py:64: RuntimeError</error></testcase></testsuite></testsuites>

@@ -81,9 +81,9 @@ func rangeFlags(fs *flag.FlagSet, o *options) {
 }
 
 func testFlags(fs *flag.FlagSet, o *options) {
-	fs.Var(&o.testJSON, "test-json", "`file` with the test run of the head: go test -json output or a Vitest json report; repeat for several files")
+	fs.Var(&o.testJSON, "test-json", "`file` with the test run of the head: go test -json output, a Vitest json report or a pytest JUnit XML report; repeat for several files")
 	fs.Var(&o.baseTestJSON, "base-test-json", "`file` with the run of the new tests against the base code, in the same formats; repeat for several files")
-	fs.Var(&o.baseTests, "base-test-list", "`file` with vitest list --json output for the changed test files at the base, so new Vitest tests are told from existing ones; repeatable")
+	fs.Var(&o.baseTests, "base-test-list", "`file` with vitest list --json or pytest --collect-only -q output for the changed test files at the base, so new Vitest and pytest tests are told from existing ones; repeatable")
 	fs.BoolVar(&o.fix, "fix", false, "treat the change as a bug fix, so new tests must fail on the base code (AP-TEST-006)")
 }
 
@@ -170,7 +170,7 @@ for the hook.`,
 		familyCommand("size", "changed lines over the limit (AP-SIZE-001)", nil),
 		familyCommand("report", "validate the acceptance report against the schema and the evidence (AP-REPORT)", func(fs *flag.FlagSet, o *options) {
 			reportFlags(fs, o)
-			fs.Var(&o.testJSON, "test-json", "`file` with the test run of the head (go test -json or a Vitest json report), to compare test totals; repeatable")
+			fs.Var(&o.testJSON, "test-json", "`file` with the test run of the head (go test -json, a Vitest json report or a pytest JUnit XML report), to compare test totals; repeatable")
 		}),
 		{
 			name: "report push", summary: "publish .agent-proof/report.md to the pull request body",

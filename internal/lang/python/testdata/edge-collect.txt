@@ -1,0 +1,28 @@
+tests/sub/nested_test.py::test_nested
+tests/test_edge.py::TestAdd::test_add
+tests/test_edge.py::TestAdd::test_inherited
+tests/test_edge.py::TestAdd::test_skipped
+tests/test_edge.py::TestAdd::test_zero
+tests/test_edge.py::TestOuter::TestInner::test_deep
+tests/test_edge.py::test_param[1-1]
+tests/test_edge.py::test_param[2-x y]
+tests/test_edge.py::test_xfail
+tests/test_edge.py::test_xpass_strict
+tests/test_edge.py::test_setup_error
+tests/test_edge.py::test_teardown_error
+tests/test_edge.py::TestClassSetup::test_a
+
+==================================== ERRORS ====================================
+____________________ ERROR collecting tests/test_broken.py _____________________
+ImportError while importing test module '/tmp/tmp.YsSKGVYjph/edge/tests/test_broken.py'.
+Hint: make sure your test modules/packages have valid Python names.
+Traceback:
+/usr/lib/python3.11/importlib/__init__.py:126: in import_module
+    return _bootstrap._gcd_import(name[level:], package, level)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+tests/test_broken.py:1: in <module>
+    from app.missing import nothing
+E   ModuleNotFoundError: No module named 'app.missing'
+=========================== short test summary info ============================
+ERROR tests/test_broken.py
+13 tests collected, 1 error in 0.02s
