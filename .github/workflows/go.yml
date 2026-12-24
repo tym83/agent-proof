@@ -77,7 +77,7 @@ on:
         description: agent-proof release whose CLI and Go lint config are used.
         type: string
         required: false
-        default: "0.5.0"
+        default: "0.6.0"
       enforcement:
         description: >-
           strict or advisory. Empty reads the mode from .agent-proof.yaml as
@@ -198,7 +198,7 @@ jobs:
             (cd "$GITHUB_WORKSPACE" && GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof)
           else
             if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "::error title=agent-proof::input 'version' must be a release version such as 0.5.0, got '$VERSION'"
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.6.0, got '$VERSION'"
               exit 2
             fi
             asset="agent-proof_${VERSION}_linux_amd64"
@@ -525,7 +525,7 @@ jobs:
             (cd "$GITHUB_WORKSPACE" && GOTOOLCHAIN=auto go build -o "$dir/agent-proof" ./cmd/agent-proof)
           else
             if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "::error title=agent-proof::input 'version' must be a release version such as 0.5.0, got '$VERSION'"
+              echo "::error title=agent-proof::input 'version' must be a release version such as 0.6.0, got '$VERSION'"
               exit 2
             fi
             asset="agent-proof_${VERSION}_linux_amd64"
