@@ -23,6 +23,8 @@ func TestGlob(t *testing.T) {
 		{"test/", []string{"test/a", "test/a/b.go"}, []string{"x/test/a", "testx/a"}},
 		{"**/testutil/**", []string{"testutil/a.go", "internal/testutil/a.go"}, []string{"internal/testutils/a.go"}},
 		{".github/**", []string{".github/workflows/ci.yml"}, []string{"docs/.github/x"}},
+		{"/.agent-proof.yaml", []string{".agent-proof.yaml"}, []string{"a/.agent-proof.yaml"}},
+		{"/Makefile", []string{"Makefile"}, []string{"a/Makefile"}},
 	}
 	for _, tc := range tests {
 		g, err := policy.CompileGlob(tc.pattern)
